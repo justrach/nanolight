@@ -7,6 +7,10 @@
 //!     tools/film.sh [out.mp4]          # renders, adds key ticks
 //!     zig-out/bin/nanolight-film --still=10.5:/tmp/f.png
 //!     zig-out/bin/nanolight-film --cues
+//!
+//! `--reel=motion` plays the motion reel instead (`reel`, below): each of
+//! the panel's motions in turn, named in the caption (REEL=motion
+//! tools/film.sh). `--length` prints the chosen script's length.
 const std = @import("std");
 const nanoui = @import("nanoui");
 const ui = nanoui.ui;
@@ -15,6 +19,8 @@ const view = @import("view.zig");
 const results = @import("results.zig");
 const Stage = @import("stage.zig").Stage;
 const stage = @import("stage.zig");
+const Ext = @import("raycast_view.zig").Ext;
+const onboard = @import("onboard.zig");
 
 const fps = 30;
 const scale = 1.5;
@@ -34,6 +40,18 @@ const Op = union(enum) {
     clear,
     enter,
     key: struct { sc: ui.Shortcut, label: []const u8 },
+    /// A Raycast command's screen in the panel (a list, as its host would
+    /// send it), and gone again.
+    command,
+    command_off,
+    /// A toast the command says, in the footer.
+    note: []const u8,
+    /// The welcome: started, moved on a step (as Return does), the
+    /// shortcut pressed for real (`true`: the panel was showing), over.
+    welcome,
+    welcome_next,
+    welcome_key: bool,
+    welcome_off,
 };
 
 const Step = struct { at: f32, op: Op };
@@ -91,6 +109,74 @@ const script = [_]Step{
     .{ .at = 22.6, .op = .outro_on },
 };
 
+/// What a script is: its steps, how long it runs, and the cuts the sound
+/// gets besides those its steps make.
+const Script = struct { steps: []const Step, length: f32, cuts: []const f32 = &.{} };
+
+const walkthrough: Script = .{ .steps = &script, .length = length, .cuts = &.{15.4} };
+
+const cmd_k: Op = .{ .key = .{ .sc = .{ .key = 'k', .cmd = true }, .label = "⌘K" } };
+const settings_key: Op = .{ .key = .{ .sc = .{ .key = ',', .cmd = true }, .label = "⌘," } };
+const space: Op = .{ .key = .{ .sc = .{ .key = ' ' }, .label = "space" } };
+const right: Op = .{ .key = .{ .sc = .{ .key = S.right }, .label = "→" } };
+const left: Op = .{ .key = .{ .sc = .{ .key = S.left }, .label = "←" } };
+
+/// The motion reel: each motion the panel has, one after the other, the
+/// caption naming it. Typing stays still on purpose; it is shown once so
+/// the contrast is seen. Only ops the panel had before its motion was
+/// redone, so the same reel renders the old panel for a comparison.
+const reel_steps = [_]Step{
+    .{ .at = 0.0, .op = .intro_off },
+    .{ .at = 0.5, .op = .show },
+    .{ .at = 0.5, .op = .{ .caption = "Panel shows · menu_in, 140 ms" } },
+    .{ .at = 1.7, .op = .{ .caption = "Typing never moves: rows land with the key" } },
+} ++ typing(1.9, "2^10 * 3", 0.07) ++ [_]Step{
+    .{ .at = 2.9, .op = .enter },
+    .{ .at = 2.9, .op = .{ .caption = "Copied · fade_quick in, held without frames, out" } },
+    .{ .at = 4.9, .op = .clear },
+    .{ .at = 5.0, .op = settings_key },
+    .{ .at = 5.0, .op = .{ .caption = "Settings opens at once: ⌘, is a key" } },
+    .{ .at = 5.8, .op = down },
+    .{ .at = 6.3, .op = space },
+    .{ .at = 6.3, .op = .{ .caption = "A switch flips · hover_fade, 150 ms" } },
+    .{ .at = 7.1, .op = space },
+    .{ .at = 7.7, .op = up },
+    .{ .at = 7.9, .op = up },
+    .{ .at = 8.3, .op = right },
+    .{ .at = 8.3, .op = .{ .caption = "The theme's ring · hover_fade" } },
+    .{ .at = 9.1, .op = left },
+    .{ .at = 9.8, .op = esc },
+    .{ .at = 10.3, .op = .command },
+    .{ .at = 10.3, .op = .{ .caption = "A command's screen · tab_slide, 150 ms" } },
+    .{ .at = 11.0, .op = .{ .note = "Copied Link" } },
+    .{ .at = 11.0, .op = .{ .caption = "A toast · fade_quick, one wake while held" } },
+    .{ .at = 12.0, .op = cmd_k },
+    .{ .at = 12.0, .op = .{ .caption = "⌘K actions · menu_in, then menu_out" } },
+    .{ .at = 12.9, .op = esc },
+    .{ .at = 13.8, .op = .command_off },
+    .{ .at = 13.8, .op = .welcome },
+    .{ .at = 13.8, .op = .{ .caption = "The welcome · each step tab_slides in" } },
+    .{ .at = 14.8, .op = .welcome_next },
+    .{ .at = 15.6, .op = .{ .welcome_key = true } },
+    .{ .at = 15.6, .op = .{ .caption = "Ticks pop · dialog_in; the keys press on a spring" } },
+    .{ .at = 16.2, .op = .{ .welcome_key = false } },
+    .{ .at = 17.6, .op = .welcome_off },
+    .{ .at = 18.0, .op = .hide },
+    .{ .at = 18.0, .op = .{ .caption = "Panel hides · menu_out, 100 ms" } },
+    .{ .at = 19.2, .op = .{ .caption = "" } },
+};
+
+const reel: Script = .{ .steps = &reel_steps, .length = 19.5 };
+
+/// The list a command's host would send for the reel.
+const reel_list = "{\"type\":\"render\",\"view\":{\"kind\":\"list\",\"sections\":[{\"title\":\"Front Page\",\"items\":[" ++
+    "{\"id\":\"a\",\"title\":\"Show HN: Nanolight\",\"subtitle\":\"a launcher in Zig\",\"icon\":{\"text\":\"1\"},\"accessories\":[\"128\"],\"actions\":[{\"id\":\"open\",\"title\":\"Open in Browser\"},{\"id\":\"copy\",\"title\":\"Copy Link\"},{\"id\":\"hn\",\"title\":\"Open Comments\"}]}," ++
+    "{\"id\":\"b\",\"title\":\"Zig 0.17 released\",\"subtitle\":\"ziglang.org\",\"icon\":{\"text\":\"2\"},\"accessories\":[\"96\"],\"actions\":[{\"id\":\"open2\",\"title\":\"Open in Browser\"}]}," ++
+    "{\"id\":\"c\",\"title\":\"Liquid Glass, drawn by hand\",\"subtitle\":\"nanoui\",\"icon\":{\"text\":\"3\"},\"accessories\":[\"64\"],\"actions\":[{\"id\":\"open3\",\"title\":\"Open in Browser\"}]}]}]}}";
+
+/// The command's host, in the film: it hears nothing.
+fn unheard(_: *anyopaque, _: []const u8) void {}
+
 /// What the film's panel opens: nothing, it only hides.
 const Host = struct {
     fn open(_: *anyopaque, _: []const u8) void {}
@@ -109,24 +195,25 @@ fn measure(ix: *Index, query: []const u8) f64 {
     var sug: [results.max_apps]u32 = undefined;
     const ns = ix.suggestions(&sug);
     const runs = 2000;
+    const none: @import("files.zig").List = .{};
     const t0 = CACurrentMediaTime();
     for (0..runs) |_| {
-        r.build(query, ix, sug[0..ns], &.{});
+        r.build(query, ix, sug[0..ns], &.{}, &none);
         std.mem.doNotOptimizeAway(&r);
     }
     return (CACurrentMediaTime() - t0) / runs * 1e6;
 }
 
-fn cues(io: std.Io) !void {
+fn cues(io: std.Io, sc: Script) !void {
     var buf: [4096]u8 = undefined;
     var w = std.Io.File.stdout().writer(io, &buf);
     const o = &w.interface;
-    for (script) |st| switch (st.op) {
-        .text, .clear, .enter, .key, .accept => try o.print("click {d:.3}\n", .{st.at}),
-        .show, .outro_on => try o.print("cut {d:.3}\n", .{st.at}),
+    for (sc.steps) |st| switch (st.op) {
+        .text, .clear, .enter, .key, .accept, .welcome_next => try o.print("click {d:.3}\n", .{st.at}),
+        .show, .outro_on, .command => try o.print("cut {d:.3}\n", .{st.at}),
         else => {},
     };
-    try o.print("cut {d:.3}\n", .{15.4});
+    for (sc.cuts) |at| try o.print("cut {d:.3}\n", .{at});
     try o.flush();
 }
 
@@ -134,7 +221,6 @@ fn cues(io: std.Io) !void {
 /// and running launchers), `<prefix>-1.png` to `-3.png`; the last also
 /// light, `-3-light.png`.
 fn onboardStills(t: *ui.Tester, d: *Stage, s: *view.Nanolight, prefix: []const u8) !void {
-    const onboard = @import("onboard.zig");
     const shortcut = @import("shortcut.zig");
     var o: onboard.Onboard = .{};
     o.start(.cmd_space);
@@ -173,9 +259,17 @@ pub fn main(init: std.process.Init) !void {
     var welcome: ?[]const u8 = null;
     // What the cover's panel has found (`--query=`): "saf" for the README.
     var cover_query: []const u8 = "saf";
+    var sc = walkthrough;
+    var say: enum { film, cues, length } = .film;
     for (args[1..]) |arg| {
-        if (std.mem.eql(u8, arg, "--cues")) return cues(io);
-        if (std.mem.eql(u8, arg, "--light")) {
+        if (std.mem.eql(u8, arg, "--cues")) {
+            say = .cues;
+        } else if (std.mem.eql(u8, arg, "--length")) {
+            say = .length;
+        } else if (std.mem.startsWith(u8, arg, "--reel=")) {
+            if (!std.mem.eql(u8, arg["--reel=".len..], "motion")) return error.UnknownReel;
+            sc = reel;
+        } else if (std.mem.eql(u8, arg, "--light")) {
             dark = false;
         } else if (std.mem.startsWith(u8, arg, "--wallpaper=")) {
             wall_path = arg["--wallpaper=".len..];
@@ -192,7 +286,15 @@ pub fn main(init: std.process.Init) !void {
             try stills.append(gpa, .{ .frame = @intFromFloat(@round(secs * fps)), .path = v[colon + 1 ..] });
         } else return error.UnknownArgument;
     }
-    const wall = std.Io.Dir.cwd().readFileAlloc(io, wall_path, gpa, .limited(64 << 20)) catch null;
+    switch (say) {
+        .film => {},
+        .cues => return cues(io, sc),
+        .length => {
+            var buf: [64]u8 = undefined;
+            return std.Io.File.stdout().writeStreamingAll(io, try std.fmt.bufPrint(&buf, "{d}\n", .{sc.length}));
+        },
+    }
+    const wall =std.Io.Dir.cwd().readFileAlloc(io, wall_path, gpa, .limited(64 << 20)) catch null;
     defer if (wall) |w| gpa.free(w);
 
     var ix: Index = .init(gpa);
@@ -205,6 +307,16 @@ pub fn main(init: std.process.Init) !void {
     defer s.query.deinit();
     var d: Stage = .{ .s = &s, .wall = wall };
     s.host = .{ .ctx = &d, .open = Host.open, .hide = Host.hide };
+    // The reel's command and welcome; the walkthrough has neither.
+    var ext: Ext = .{ .gpa = gpa, .back = &s.query };
+    defer ext.deinit();
+    if (sc.steps.ptr == reel.steps.ptr) {
+        s.ext = &ext;
+        // Higher, so Settings (the tallest it gets in the reel) fits.
+        d.panel_y = 38;
+    }
+    var hello: onboard.Onboard = .{};
+    var unheard_ctx: u8 = 0;
     var worst: f64 = 0;
     // A typo, and a query nothing matches: the typo tier then runs on every app.
     for ([_][]const u8{ "s", "saf", "ss", "2^10 * 3", "liquid glass", "chorme", "zqxjkvwy" }) |q| worst = @max(worst, measure(&ix, q));
@@ -238,7 +350,7 @@ pub fn main(init: std.process.Init) !void {
     const clear_ops = [_]ui.TextOp{ .{ .command = .select_all }, .{ .command = .delete_backward } };
     const enter_ops = [_]ui.TextOp{.{ .command = .insert_newline }};
     const accept_ops = [_]ui.TextOp{.{ .command = .move_right }};
-    var last: usize = @intFromFloat(length * fps);
+    var last: usize = @intFromFloat(sc.length * fps);
     if (stills.items.len > 0) {
         last = 0;
         for (stills.items) |st| last = @max(last, st.frame + 1);
@@ -249,7 +361,7 @@ pub fn main(init: std.process.Init) !void {
     for (0..last) |i| {
         const now = @as(f32, @floatFromInt(i)) / fps;
         var measured: ?[]const u8 = null;
-        while (next < script.len and script[next].at <= now) : (next += 1) switch (script[next].op) {
+        while (next < sc.steps.len and sc.steps[next].at <= now) : (next += 1) switch (sc.steps[next].op) {
             .show => {
                 d.shown = true;
                 s.reveal();
@@ -282,6 +394,30 @@ pub fn main(init: std.process.Init) !void {
                 t.ctx.input.shortcut = k.sc;
                 d.pressed(t.time, k.label);
             },
+            .command => {
+                ext.start("Hacker News", null, .{ .ctx = &unheard_ctx, .func = unheard });
+                var arena: std.heap.ArenaAllocator = .init(gpa);
+                const m = try @import("raycast_model.zig").parse(arena.allocator(), reel_list);
+                ext.show(arena, m.view.?);
+                d.pressed(t.time, "↩");
+            },
+            .command_off => ext.stop(),
+            .note => |words| ext.note(words, false),
+            .welcome => {
+                hello.start(.cmd_space);
+                hello.system = &.{};
+                hello.others = .{};
+                s.onboard = &hello;
+            },
+            .welcome_next => {
+                hello.step = .try_it;
+                d.pressed(t.time, "↩");
+            },
+            .welcome_key => |visible| {
+                hello.pressed(visible);
+                d.pressed(t.time, "⌘ Space");
+            },
+            .welcome_off => hello.finish(&s, ""),
         };
         t.frame();
         t.ctx.input.ops = &.{};

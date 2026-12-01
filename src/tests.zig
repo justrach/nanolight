@@ -27,9 +27,12 @@ test {
     _ = @import("tests_prefs.zig");
     _ = @import("tests_files.zig");
     _ = @import("tests_browse.zig");
+    _ = @import("tests_rank.zig");
     _ = @import("row_window.zig");
     _ = @import("answers.zig");
     _ = @import("tests_panel.zig");
+    _ = @import("tests_motion.zig");
+    _ = @import("motions.zig");
     switch (@import("builtin").os.tag) {
         .macos => {
             _ = @import("single_mac.zig");

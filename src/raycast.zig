@@ -58,11 +58,13 @@ fn readPkg(a: std.mem.Allocator, ext_dir: []const u8) ?Pkg {
     return std.json.parseFromSliceLeaky(Pkg, a, bytes, .{ .ignore_unknown_fields = true, .allocate = .alloc_always }) catch null;
 }
 
-/// Adds each installed command to `ix`, and the store's row.
+/// Adds each installed command to `ix`, and the store's row; the folder
+/// and each package.json noted as read (`Index.saw`).
 pub fn scan(ix: *Index, gpa: std.mem.Allocator) void {
     ix.addIn("Install Raycast Extension…", store_path, "Raycast") catch {};
     const root = dir(gpa) catch return;
     defer gpa.free(root);
+    ix.saw(io(), root);
     var d = std.Io.Dir.cwd().openDir(io(), root, .{ .iterate = true }) catch return;
     defer d.close(io());
     var it = d.iterate();
@@ -72,6 +74,7 @@ pub fn scan(ix: *Index, gpa: std.mem.Allocator) void {
         if (e.kind != .directory or e.name[0] == '.') continue;
         const a = arena.allocator();
         const ext_dir = std.fs.path.join(a, &.{ root, e.name }) catch continue;
+        ix.saw(io(), std.fs.path.join(a, &.{ ext_dir, "package.json" }) catch continue);
         const pkg = readPkg(a, ext_dir) orelse continue;
         for (pkg.commands) |cmd| {
             const path = std.fmt.allocPrint(a, "{s}{s}#{s}", .{ prefix, ext_dir, cmd.name }) catch continue;

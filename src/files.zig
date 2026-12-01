@@ -101,14 +101,58 @@ pub const List = struct {
         }.before);
     }
 
-    /// Finder icons are prepared off the UI thread along with the answer.
+    /// Finder icons are prepared off the UI thread along with the answer,
+    /// from the last few drawn when they're there.
     pub fn icons(l: *List) void {
         if (!mac) return;
         for (l.entries[0..l.n]) |*e| {
-            const png = @import("apps.zig").iconPng(l.allocator, e.path()) orelse continue;
+            const png = icon_cache.get(l.allocator, e.path()) orelse png: {
+                const png = @import("apps.zig").iconPng(l.allocator, e.path()) orelse continue;
+                icon_cache.put(e.path(), png);
+                break :png png;
+            };
             l.allocator.free(e.png);
             e.png = png;
         }
+    }
+};
+
+/// The icons of the last rows shown, by path: typing on through a query
+/// mostly lists the same files again. Only the (one) file worker uses it;
+/// the lock just keeps a second from waiting on it.
+var icon_cache: IconCache = .{};
+
+const IconCache = struct {
+    const size = 24;
+    const gpa = std.heap.page_allocator;
+
+    lock: std.atomic.Mutex = .unlocked,
+    paths: [size][]u8 = @splat(&.{}),
+    pngs: [size][]u8 = @splat(&.{}),
+    /// The next slot to reuse, oldest first.
+    next: usize = 0,
+
+    /// A copy the caller owns, from `a`.
+    fn get(c: *IconCache, a: std.mem.Allocator, path: []const u8) ?[]u8 {
+        if (!c.lock.tryLock()) return null;
+        defer c.lock.unlock();
+        for (c.paths, c.pngs) |p, png| if (png.len > 0 and std.mem.eql(u8, p, path)) return a.dupe(u8, png) catch null;
+        return null;
+    }
+
+    fn put(c: *IconCache, path: []const u8, png: []const u8) void {
+        if (!c.lock.tryLock()) return;
+        defer c.lock.unlock();
+        const p = gpa.dupe(u8, path) catch return;
+        const copy = gpa.dupe(u8, png) catch {
+            gpa.free(p);
+            return;
+        };
+        gpa.free(c.paths[c.next]);
+        gpa.free(c.pngs[c.next]);
+        c.paths[c.next] = p;
+        c.pngs[c.next] = copy;
+        c.next = (c.next + 1) % size;
     }
 };
 
@@ -189,26 +233,49 @@ fn hasComponent(path: []const u8, component: []const u8) bool {
 }
 
 pub fn excluded(path: []const u8, extra: []const u8) bool {
-    var library_buf: [max_path]u8 = undefined;
-    const h = home();
-    if (h.len > 0) {
-        const library = std.fmt.bufPrint(&library_buf, "{s}/Library", .{h}) catch return true;
-        if (within(path, library)) return true;
-    }
-    for ([_][]const u8{ "node_modules", ".git", "Library/Caches", ".cache", ".Trash", ".zig-cache", "zig-cache", "zig-out" }) |part| {
-        if (hasComponent(path, part)) return true;
-    }
-    var lines = std.mem.tokenizeScalar(u8, extra, '\n');
-    var buf: [max_path]u8 = undefined;
-    while (lines.next()) |line| {
-        const p = expand(&buf, std.mem.trim(u8, line, " \r\t")) orelse continue;
-        if (p.len == 0) continue;
-        if (p[0] == '/') {
-            if (within(path, std.mem.trimEnd(u8, p, "/"))) return true;
-        } else if (hasComponent(path, p)) return true;
-    }
-    return false;
+    var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+    defer arena.deinit();
+    const x = Exclusions.init(arena.allocator(), extra) catch return true;
+    return x.has(path);
 }
+
+/// The paths a query's results leave out, read once per query: ~/Library,
+/// caches and build output, and the user's own list (`extra`, one a line,
+/// a path or a folder's name).
+pub const Exclusions = struct {
+    /// ~/Library, or "" without a home; null when it didn't fit (all out).
+    library: ?[]const u8,
+    /// Whole paths (no trailing slash) and folder names, from `extra`.
+    paths: []const []const u8,
+    names: []const []const u8,
+
+    pub fn init(a: std.mem.Allocator, extra: []const u8) !Exclusions {
+        var library_buf: [max_path]u8 = undefined;
+        const h = home();
+        const library: ?[]const u8 = if (h.len == 0) "" else if (std.fmt.bufPrint(&library_buf, "{s}/Library", .{h})) |l| try a.dupe(u8, l) else |_| null;
+        var paths: std.ArrayList([]const u8) = .empty;
+        var names: std.ArrayList([]const u8) = .empty;
+        var lines = std.mem.tokenizeScalar(u8, extra, '\n');
+        var buf: [max_path]u8 = undefined;
+        while (lines.next()) |line| {
+            const p = expand(&buf, std.mem.trim(u8, line, " \r\t")) orelse continue;
+            if (p.len == 0) continue;
+            if (p[0] == '/') try paths.append(a, try a.dupe(u8, std.mem.trimEnd(u8, p, "/"))) else try names.append(a, try a.dupe(u8, p));
+        }
+        return .{ .library = library, .paths = paths.items, .names = names.items };
+    }
+
+    pub fn has(x: *const Exclusions, path: []const u8) bool {
+        const library = x.library orelse return true;
+        if (library.len > 0 and within(path, library)) return true;
+        for ([_][]const u8{ "node_modules", ".git", "Library/Caches", ".cache", ".Trash", ".zig-cache", "zig-cache", "zig-out" }) |part| {
+            if (hasComponent(path, part)) return true;
+        }
+        for (x.paths) |p| if (within(path, p)) return true;
+        for (x.names) |n| if (hasComponent(path, n)) return true;
+        return false;
+    }
+};
 
 pub const Tier = enum { exact, prefix, word, subsequence };
 
@@ -235,8 +302,20 @@ pub fn predicate(buf: []u8, query: []const u8, tier: Tier) ?[]const u8 {
     return w.buffered();
 }
 
+/// Whether a newer query has replaced this one, whose answer would then
+/// be dropped: checked between tiers and as Spotlight's output is read.
+pub const Stop = struct {
+    epoch: ?*const std.atomic.Value(u64) = null,
+    mine: u64 = 0,
+
+    pub fn now(s: Stop) bool {
+        const e = s.epoch orelse return false;
+        return e.load(.acquire) != s.mine;
+    }
+};
+
 /// Bounded tiers share one two-second deadline and one ranked, deduplicated list.
-pub fn find(io: std.Io, query: []const u8, locations: []const u8, extra: []const u8, out: *List) bool {
+pub fn find(io: std.Io, query: []const u8, locations: []const u8, extra: []const u8, out: *List, stop: Stop) bool {
     out.deinit();
     if (!eligible(query)) return false;
     var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
@@ -255,19 +334,25 @@ pub fn find(io: std.Io, query: []const u8, locations: []const u8, extra: []const
     if (argv.items.len == 1) return false;
     const deadline = std.Io.Clock.awake.now(io).toMilliseconds() + 2000;
     argv.append(a, "") catch return false;
+    const exclusions = Exclusions.init(a, extra) catch return false;
     var ok = false;
     for ([_]Tier{ .exact, .prefix, .word, .subsequence }) |tier| {
+        if (stop.now()) return false;
+        // Rows that are the query itself (1000, the most a name scores)
+        // fill the list: nothing a later tier finds could take a place.
+        if (ok and out.n == max_rows and out.entries[max_rows - 1].match.score >= 1000) break;
         const now = std.Io.Clock.awake.now(io).toMilliseconds();
         if (now >= deadline) break;
         var pred_buf: [2048]u8 = undefined;
         argv.items[argv.items.len - 1] = predicate(&pred_buf, query, tier) orelse return false;
-        ok = collect(io, argv.items, query, extra, out, @min(deadline, now + 500)) or ok;
+        ok = collect(io, argv.items, query, &exclusions, out, @min(deadline, now + 500), stop) or ok;
     }
-    return ok;
+    return ok and !stop.now();
 }
 
-fn collect(io: std.Io, argv: []const []const u8, query: []const u8, extra: []const u8, out: *List, deadline: i64) bool {
+fn collect(io: std.Io, argv: []const []const u8, query: []const u8, exclusions: *const Exclusions, out: *List, deadline: i64, stop: Stop) bool {
     var child = std.process.spawn(io, .{ .argv = argv, .stdin = .ignore, .stdout = .pipe, .stderr = .ignore }) catch return false;
+    // Ended and reaped however this returns, a superseded query's too.
     defer child.kill(io);
     var read_buf: [8192]u8 = undefined;
     var path_buf: [max_path]u8 = undefined;
@@ -277,6 +362,7 @@ fn collect(io: std.Io, argv: []const []const u8, query: []const u8, extra: []con
     var oversized = false;
     // A wall-clock deadline also bounds a process that keeps producing output.
     while (count < 256 and total < 256 * max_path) {
+        if (stop.now()) return false;
         const remaining = deadline - std.Io.Clock.awake.now(io).toMilliseconds();
         if (remaining <= 0) break;
         var fds = [_]std.posix.pollfd{.{ .fd = child.stdout.?.handle, .events = std.posix.POLL.IN, .revents = 0 }};
@@ -284,15 +370,16 @@ fn collect(io: std.Io, argv: []const []const u8, query: []const u8, extra: []con
         const n = std.c.read(child.stdout.?.handle, &read_buf, read_buf.len);
         if (n < 0) return false;
         if (n == 0) {
-            if (used > 0 and !oversized) candidate(io, out, query, path_buf[0..used], extra);
+            if (used > 0 and !oversized) candidate(io, out, query, path_buf[0..used], exclusions);
             return true;
         }
         total += @intCast(n);
         for (read_buf[0..@intCast(n)]) |c| {
             if (c == '\n') {
                 if (std.Io.Clock.awake.now(io).toMilliseconds() >= deadline) return count > 0;
+                if (stop.now()) return false;
                 count += 1;
-                if (!oversized) candidate(io, out, query, path_buf[0..used], extra);
+                if (!oversized) candidate(io, out, query, path_buf[0..used], exclusions);
                 used = 0;
                 oversized = false;
                 if (count == 256) return true;
@@ -305,8 +392,8 @@ fn collect(io: std.Io, argv: []const []const u8, query: []const u8, extra: []con
     return count > 0;
 }
 
-fn candidate(io: std.Io, out: *List, query: []const u8, path: []const u8, extra: []const u8) void {
-    if (path.len == 0 or path[0] != '/' or excluded(path, extra)) return;
+fn candidate(io: std.Io, out: *List, query: []const u8, path: []const u8, exclusions: *const Exclusions) void {
+    if (path.len == 0 or path[0] != '/' or exclusions.has(path)) return;
     for (out.entries[0..out.n]) |*e| if (std.mem.eql(u8, e.path(), path)) return;
     // Spotlight also folds diacritics, which the ASCII matcher does not.
     // Keep those matches below the tiers it can score and highlight.
@@ -314,4 +401,82 @@ fn candidate(io: std.Io, out: *List, query: []const u8, path: []const u8, extra:
     if (out.n == max_rows and m.score <= out.entries[out.n - 1].match.score) return;
     const st = std.Io.Dir.cwd().statFile(io, path, .{}) catch return;
     out.add(path, st.kind == .directory, m);
+}
+
+test "exclusions read once say what the line-by-line check said" {
+    const t = std.testing;
+    // The check as it was, a line at a time for every path.
+    const old = struct {
+        fn excluded(path: []const u8, extra: []const u8) bool {
+            var library_buf: [max_path]u8 = undefined;
+            const h = home();
+            if (h.len > 0) {
+                const library = std.fmt.bufPrint(&library_buf, "{s}/Library", .{h}) catch return true;
+                if (within(path, library)) return true;
+            }
+            for ([_][]const u8{ "node_modules", ".git", "Library/Caches", ".cache", ".Trash", ".zig-cache", "zig-cache", "zig-out" }) |part| {
+                if (hasComponent(path, part)) return true;
+            }
+            var lines = std.mem.tokenizeScalar(u8, extra, '\n');
+            var buf: [max_path]u8 = undefined;
+            while (lines.next()) |line| {
+                const p = expand(&buf, std.mem.trim(u8, line, " \r\t")) orelse continue;
+                if (p.len == 0) continue;
+                if (p[0] == '/') {
+                    if (within(path, std.mem.trimEnd(u8, p, "/"))) return true;
+                } else if (hasComponent(path, p)) return true;
+            }
+            return false;
+        }
+    };
+    var arena: std.heap.ArenaAllocator = .init(t.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const h = if (home().len > 0) home() else "/Users/x";
+    const extras = [_][]const u8{ "", "build\n~/Projects/secret/\n  /tmp/foo/ \r\n\n~nope\n/\n", "Archive\n/Volumes/Backup", "~", "~/" };
+    const paths = [_][]const u8{ "/tmp/foo", "/tmp/foo/a", "/tmp/foobar", "/a/build/b", "/a/builds/b", "/Volumes/Backup/x", "/Volumes/BackupX", "/x/Archive", "/x/node_modules/y", "/x/.git", "/", "/z" };
+    for (extras) |extra| {
+        const x = try Exclusions.init(a, extra);
+        for (paths) |p| try t.expectEqual(old.excluded(p, extra), x.has(p));
+        for ([_][]const u8{ "/Library/x", "/Projects/secret", "/Projects/secret/a", "/Projects/secretly", "/Documents/readme", "" }) |tail| {
+            const p = try std.fmt.allocPrint(a, "{s}{s}", .{ h, tail });
+            try t.expectEqual(old.excluded(p, extra), x.has(p));
+            try t.expectEqual(old.excluded(p, extra), excluded(p, extra));
+        }
+    }
+}
+
+test "a superseded query stops before it asks Spotlight" {
+    if (!mac) return error.SkipZigTest;
+    var epoch: std.atomic.Value(u64) = .init(3);
+    const stop: Stop = .{ .epoch = &epoch, .mine = 3 };
+    try std.testing.expect(!stop.now());
+    _ = epoch.fetchAdd(1, .release);
+    try std.testing.expect(stop.now());
+    try std.testing.expect(!(Stop{}).now());
+    var out: List = .{ .allocator = std.testing.allocator };
+    defer out.deinit();
+    try std.testing.expect(!find(std.testing.io, "readme", "/tmp", "", &out, stop));
+    try std.testing.expectEqual(@as(usize, 0), out.n);
+}
+
+test "the icon cache hands out copies and keeps only the last few" {
+    const t = std.testing;
+    var c: IconCache = .{};
+    defer for (c.paths, c.pngs) |p, png| {
+        IconCache.gpa.free(p);
+        IconCache.gpa.free(png);
+    };
+    try t.expect(c.get(t.allocator, "/a") == null);
+    c.put("/a", "png a");
+    const got = c.get(t.allocator, "/a").?;
+    defer t.allocator.free(got);
+    try t.expectEqualStrings("png a", got);
+    for (0..IconCache.size) |i| {
+        var buf: [16]u8 = undefined;
+        c.put(try std.fmt.bufPrint(&buf, "/{d}", .{i}), "png");
+    }
+    try t.expect(c.get(t.allocator, "/a") == null);
+    const last = c.get(t.allocator, "/23").?;
+    t.allocator.free(last);
 }

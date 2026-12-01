@@ -419,6 +419,15 @@ pub const Live = struct {
         // another window takes the keys.
         if (!mac and w.isVisible()) w.hide();
         if (!mac) @import("update_pc.zig").away(l);
+        // Every few minutes a full look at the apps, the panel away by then
+        // (rc.recheck; never in headless runs, which have no rc).
+        if (!l.app.flags.hidden and l.s.index.due(l.app.io)) nanoui.App.after(1000, l, recheck);
+    }
+
+    fn recheck(ctx: ?*anyopaque) callconv(.c) void {
+        const l: *Live = @ptrCast(@alignCast(ctx.?));
+        if (l.window) |w| if (w.isVisible()) return;
+        rc.recheck(l);
     }
 
     fn hide(ctx: *anyopaque) void {
@@ -653,9 +662,7 @@ pub fn main(init: std.process.Init) !void {
     defer app.destroy();
     var index: Index = .init(init.gpa);
     defer index.deinit();
-    apps.scanSystem(&index, init.io, init.environ_map);
     const kv = nanoui.kv.standard();
-    index.load(kv);
     var o: Onboard = .{};
     var s: Nanolight = .{ .index = &index, .kv = kv, .onboard = &o };
     defer s.query.deinit();
@@ -670,6 +677,17 @@ pub fn main(init: std.process.Init) !void {
         .browse_idx = .init(init.gpa),
     };
     defer live.browse_idx.deinit();
+    // The apps, found once (the panel opening looks again only if their
+    // folders changed: rc.refresh); Raycast extensions' commands among them,
+    // never in headless runs: they're this machine's.
+    if (app.flags.hidden) {
+        apps.scanSystem(&index, init.io, init.environ_map);
+        index.load(kv);
+    } else {
+        rc.init(&live, init.environ_map);
+        rc.load(&live);
+    }
+    defer if (!app.flags.hidden) rc.deinit(&live);
     s.host = live.host();
     s.browse_index = &live.browse_idx;
     s.browse_installer = &live.browse_installer;
@@ -698,11 +716,6 @@ pub fn main(init: std.process.Init) !void {
     panel.adjust(&options, app.flags.hidden, s.height());
     live.window = try app.newWindow(options);
     if (app.flags.hidden) return app.run();
-    // Raycast extensions' commands among the apps (never in headless runs:
-    // they're this machine's).
-    rc.init(&live, init.environ_map);
-    defer rc.deinit(&live);
-    rc.rescan(&live);
     // The newest launch is the one that stays; it hears `--toggle` (single.zig).
     if (single.claim(.{ .ctx = &live, .func = Live.command }) > 0) std.log.info("nanolight: asked an older copy to quit", .{});
     panel.setup(app, live.window.?, &s, if (o.active) o.height() else s.height());

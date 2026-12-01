@@ -5,9 +5,17 @@
 # breath of air as the panel opens. macOS (the wallpaper and the film are).
 #
 #     tools/film.sh [out.mp4] [--light]
+#     REEL=motion tools/film.sh [out.mp4]   # the motion reel instead
 set -eu
 cd "$(dirname "$0")/.."
-out="${1:-zig-out/nanolight/nanolight.mp4}"
+reel="${REEL:-}"
+reel_flag=""
+default_out=zig-out/nanolight/nanolight.mp4
+if [ -n "$reel" ]; then
+    reel_flag="--reel=$reel"
+    default_out="zig-out/nanolight/nanolight-$reel.mp4"
+fi
+out="${1:-$default_out}"
 flag="${2:-}"
 dir=zig-out/nanolight
 mkdir -p "$dir" "$(dirname "$out")"
@@ -20,15 +28,17 @@ fi
 zig build film -Doptimize=ReleaseFast
 bin=zig-out/bin/nanolight-film
 silent="$dir/silent.mp4"
+# How long the chosen script runs (26.5 for the walkthrough).
+length=$("$bin" $reel_flag --length)
 # The cover (the video's thumbnail, the README's picture): the real panel
 # over src/backdrop.jpg, art made with OpenAI's image model.
 "$bin" --wallpaper=src/backdrop.jpg --cover="$dir/cover.png"
 sips -s format jpeg -s formatOptions 90 "$dir/cover.png" --out "$dir/cover.jpg" >/dev/null
-"$bin" --wallpaper="$wall" $flag | ffmpeg -loglevel error -y -f rawvideo -pix_fmt bgra -s 1920x1080 -r 30 -i - \
+"$bin" --wallpaper="$wall" $reel_flag $flag | ffmpeg -loglevel error -y -f rawvideo -pix_fmt bgra -s 1920x1080 -r 30 -i - \
     -c:v libx264 -preset slow -crf 16 -pix_fmt yuv420p "$silent"
 
 tick="0.22*sin(2*PI*2600*t)*exp(-110*t)+0.16*sin(2*PI*1300*t)*exp(-70*t)"
-graph="anullsrc=r=44100:cl=stereo,atrim=0:26.5[m]"
+graph="anullsrc=r=44100:cl=stereo,atrim=0:$length[m]"
 mix="[m]"
 n=1
 ms() { awk -v s="$1" -v d="$2" 'BEGIN { v = (s + d) * 1000; if (v < 0) v = 0; printf "%d", v }'; }
@@ -42,7 +52,7 @@ while read -r kind at; do
     graph="$graph;$src,aformat=channel_layouts=stereo,adelay=$at|$at[s$n]"
     mix="$mix[s$n]"
 done <<CUES
-$("$bin" --cues)
+$("$bin" $reel_flag --cues)
 CUES
 graph="$graph;${mix}amix=inputs=$n:normalize=0,alimiter=limit=0.9[a]"
 ffmpeg -loglevel error -y -i "$silent" -i "$dir/cover.jpg" -filter_complex "$graph" \

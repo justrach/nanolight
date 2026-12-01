@@ -298,14 +298,17 @@ pub fn detectInRoots(io: std.Io, roots: []const []const u8, buf: []u8) ?[]const 
 
 /// Ranks matching tabs and bookmarks from `ix` for `query` into `out` (tabs deduplicate bookmarks).
 pub fn rank(ix: *const Index, query_in: []const u8, out: []Hit) usize {
-    const query = std.mem.trim(u8, query_in, " ");
-    if (query.len == 0 or query[0] == '!' or out.len == 0) return 0;
+    const query = search.Query.init(query_in);
+    if (query.text.len == 0 or query.text[0] == '!' or out.len == 0) return 0;
 
     const max_cand = 64;
     var cands: [max_cand]Hit = undefined;
     var nc: usize = 0;
 
+    // Once the list is full, a tab or bookmark whose fields can't score
+    // past its last (their lengths and first bytes say) isn't scored.
     for (ix.tabs, 0..) |tab, i| {
+        if (nc == max_cand and (tabBest(query, tab) orelse continue) <= cands[max_cand - 1].score) continue;
         const hit = scoreTab(query, tab) orelse continue;
         insertCandidate(&cands, &nc, .{
             .kind = .tab,
@@ -316,8 +319,11 @@ pub fn rank(ix: *const Index, query_in: []const u8, out: []Hit) usize {
     }
 
     for (ix.bookmarks, 0..) |bm, i| {
-        if (hasTabUrl(ix.tabs, &cands, nc, bm.url)) continue;
+        if (nc == max_cand and (bookmarkBest(query, bm) orelse continue) <= cands[max_cand - 1].score) continue;
         const hit = scoreBookmark(query, bm) orelse continue;
+        // One a full list would drop needs no look for its tab.
+        if (nc == max_cand and hit.score <= cands[max_cand - 1].score) continue;
+        if (hasTabUrl(ix.tabs, &cands, nc, bm.url)) continue;
         insertCandidate(&cands, &nc, .{
             .kind = .bookmark,
             .index = i,
@@ -458,18 +464,18 @@ pub fn percentEncode(buf: []u8, raw: []const u8) []const u8 {
     return buf[0..n];
 }
 
-fn scoreTab(query: []const u8, tab: Tab) ?struct { score: i32, match: search.Match } {
+fn scoreTab(query: search.Query, tab: Tab) ?struct { score: i32, match: search.Match } {
     var best_score: i32 = std.math.minInt(i32);
     var title_match: search.Match = .{ .score = 0 };
     var any = false;
 
-    if (search.score(query, tab.title)) |m| {
+    if (search.scoreQuery(query, tab.title)) |m| {
         any = true;
         best_score = m.score;
         title_match = m;
     }
     inline for ([_][]const u8{ tab.host, tab.url, tab.space_name, tab.group }) |field| {
-        if (search.score(query, field)) |m| {
+        if (search.scoreQuery(query, field)) |m| {
             any = true;
             if (m.score - 40 > best_score) best_score = m.score - 40;
         }
@@ -482,18 +488,40 @@ fn scoreTab(query: []const u8, tab: Tab) ?struct { score: i32, match: search.Mat
     return .{ .score = best_score, .match = title_match };
 }
 
-fn scoreBookmark(query: []const u8, bm: Bookmark) ?struct { score: i32, match: search.Match } {
+/// The most `scoreTab` could give, by `search.Query.best`.
+fn tabBest(query: search.Query, tab: Tab) ?i32 {
+    var most = query.best(tab.title);
+    inline for ([_][]const u8{ tab.host, tab.url, tab.space_name, tab.group }) |field| {
+        if (query.best(field)) |b| if (most == null or b - 40 > most.?) {
+            most = b - 40;
+        };
+    }
+    return (most orelse return null) + 20 + @as(i32, if (tab.active) 8 else 0) + @as(i32, if (tab.pinned) 4 else 0);
+}
+
+/// The most `scoreBookmark` could give, by `search.Query.best`.
+fn bookmarkBest(query: search.Query, bm: Bookmark) ?i32 {
+    var most = query.best(bm.title);
+    inline for ([_][]const u8{ bm.host, bm.url, bm.folder }) |field| {
+        if (query.best(field)) |b| if (most == null or b - 40 > most.?) {
+            most = b - 40;
+        };
+    }
+    return most;
+}
+
+fn scoreBookmark(query: search.Query, bm: Bookmark) ?struct { score: i32, match: search.Match } {
     var best_score: i32 = std.math.minInt(i32);
     var title_match: search.Match = .{ .score = 0 };
     var any = false;
 
-    if (search.score(query, bm.title)) |m| {
+    if (search.scoreQuery(query, bm.title)) |m| {
         any = true;
         best_score = m.score;
         title_match = m;
     }
     inline for ([_][]const u8{ bm.host, bm.url, bm.folder }) |field| {
-        if (search.score(query, field)) |m| {
+        if (search.scoreQuery(query, field)) |m| {
             any = true;
             if (m.score - 40 > best_score) best_score = m.score - 40;
         }
