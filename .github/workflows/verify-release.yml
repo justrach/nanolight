@@ -27,6 +27,7 @@ on:
     paths:
       - macos/verify-release.sh
       - macos/verify-update.sh
+      - macos/update-asset.sh
       - .github/workflows/verify-release.yml
 
 permissions:
