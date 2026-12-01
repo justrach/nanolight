@@ -2,8 +2,8 @@
 # What macos/verify-release.sh can't check headless, on a CI runner: the
 # release used as a person uses it, from a clean Mac (the welcome; the hotkey,
 # a search, opening an app and a System Settings pane), the release before
-# it updating itself to this one and coming back, and a feed that lies being
-# refused.
+# it updating itself to this one and coming back, a feed that lies being
+# refused, and which update this one asks for on the macOS it's on.
 #
 #   sh macos/verify-update.sh v0.2.6 v0.2.7
 #
@@ -251,11 +251,13 @@ ok "$to is still up"
 
 # ----- a feed that lies -----
 
-# Writes a feed's manifest: dir, the version it claims, its sha256 (or "right").
+# Writes a feed's manifest: dir, the version it claims, its sha256 (or "right"),
+# and the one archive it lists (this Mac's, $asset, unless another is named).
 feed_of() {
+    archive=${4:-$asset}
     sum=$3
-    [ "$sum" != right ] || sum=$(shasum -a 256 "$1/$asset" | cut -d' ' -f1)
-    printf '{"version":"%s","files":{"%s":{"sha256":"%s"}}}\n' "$2" "$asset" "$sum" >"$1/manifest.json"
+    [ "$sum" != right ] || sum=$(shasum -a 256 "$1/$archive" | cut -d' ' -f1)
+    printf '{"version":"%s","files":{"%s":{"sha256":"%s"}}}\n' "$2" "$archive" "$sum" >"$1/manifest.json"
 }
 
 serve() { # dir
@@ -341,6 +343,87 @@ ditto -c -k --keepParent "$t/Nanolight.app" "$other/$asset"
 rm -rf "$t"
 feed_of "$other" 99.0.0 right
 refused "a build not signed by the team" "$other"
+
+# ----- the update it asks for -----
+
+# From 0.2.16 Nanolight is for macOS 26 and later and its Mac update is
+# nanolight-macos26-arm64.zip, the old name no longer listed: the updater
+# doesn't look at a build's minimum macOS, so the name is the gate. From 0.2.15
+# a copy asks for the new name on macOS 26 and later, by the kernel (Darwin 25
+# is macOS 26), and for the old one before (src/asset.zig). Got wrong, a copy
+# on 14 or 15 takes a build it can't open, or one on 26 is never updated again.
+mac26=nanolight-macos26-arm64.zip
+
+at_least() { # version, the first that has it
+    [ "$(printf '%s\n%s\n' "$1" "$2" | sort -t. -k1,1n -k2,2n -k3,3n | head -1)" = "$2" ]
+}
+
+asks() { # an archive, yes or no: $to, offered a feed listing only that, asks for it
+    echo "== $to on macOS $(sw_vers -productVersion), offered only $1: asks for it? $2"
+    dir="$work/feed-ask-$1"
+    mkdir "$dir"
+    # The real build under that name, claiming 99.0.0: fetched, it's refused as
+    # the wrong version (as above), so nothing is swapped either way.
+    cp "$(zip_of "$to")" "$dir/$1"
+    feed_of "$dir" 99.0.0 right "$1"
+    install "$to"
+    returning
+    serve "$dir"
+    pid=$(launch "http://127.0.0.1:$port")
+    # Its first check, 20 s after launch, always reads the manifest; it asks for
+    # the archive straight after, or not at all until the next check, hours on.
+    n=0
+    until grep -qF "GET /manifest.json" "$work/server.log"; do
+        n=$((n + 1))
+        [ "$n" -le 120 ] || {
+            cat "$work/server.log"
+            die "$to never read the feed"
+        }
+        sleep 1
+    done
+    n=0
+    until grep -qF "GET /$1" "$work/server.log" || [ "$n" -ge 25 ]; do
+        n=$((n + 1))
+        sleep 1
+    done
+    # Time to fetch it and refuse it, if it asked.
+    sleep 25
+    kill "$server" 2>/dev/null || true
+    wait "$server" 2>/dev/null || true
+    server=
+    cat "$work/server.log"
+    if [ "$2" = yes ]; then
+        grep -qF "GET /$1" "$work/server.log" || die "$to didn't ask for $1"
+        ok "$to asked for $1"
+    else
+        ! grep -qF "GET /nanolight-" "$work/server.log" || die "$to asked for an archive the feed doesn't list for it"
+        ok "$to asked for no archive"
+        [ -z "$(ls -A "$cache/updates" 2>/dev/null)" ] || die "it kept something in its cache: $(ls -A "$cache/updates")"
+    fi
+    [ "$(running)" = "$pid" ] || die "$to restarted or died, offered only $1"
+    [ "$(installed)" = "$to_version" ] || die "$to became $(installed), offered only $1"
+    [ ! -e "$cache/updates/99.0.0" ] || die "kept 99.0.0 in its cache, offered only $1"
+    ok "$to is still up, still $to_version, and kept nothing"
+}
+
+if at_least "$to_version" 0.2.15; then
+    # This script, an ordinary program, is told the real macOS. It must agree
+    # with the kernel's rule the app goes by, or what's expected here is wrong.
+    macos=$(sw_vers -productVersion | cut -d. -f1)
+    darwin=$(uname -r | cut -d. -f1)
+    echo "== macOS $(sw_vers -productVersion), Darwin $(uname -r)"
+    if [ "$macos" -ge 26 ]; then
+        [ "$darwin" -ge 25 ] || die "macOS $macos on Darwin $darwin: Darwin 25 isn't macOS 26 here"
+        asks "$mac26" yes
+        asks "$asset" no
+    else
+        [ "$darwin" -lt 25 ] || die "macOS $macos on Darwin $darwin: Darwin 25 isn't macOS 26 here"
+        asks "$mac26" no
+        asks "$asset" yes
+    fi
+else
+    echo "== skipped: which update $to asks for, by the macOS it's on (from 0.2.15; it asks for $asset everywhere)"
+fi
 
 # ----- the update -----
 
