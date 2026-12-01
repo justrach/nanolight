@@ -1,4 +1,4 @@
-# Checks a published release end to end on each macOS it promises to run on
+# Checks a published release end to end on the macOS it is for
 # (macos/verify-release.sh: the files; macos/verify-update.sh: a real first
 # launch, a real update from the release before, and a lying feed refused).
 # release.yml calls this before a release reaches anyone; run it by hand on
@@ -37,11 +37,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-14, macos-15, macos-26]
+        # Nanolight is for macOS 26 and later (macos/package.sh), so that is
+        # where a release is launched. macos-14 went first: GitHub took it
+        # away and cancelled its job where it started ("configuration not
+        # supported"), which continue-on-error doesn't cover, so the
+        # release's publish job never ran (v0.2.12 to v0.2.14).
+        os: [macos-26]
     runs-on: ${{ matrix.os }}
-    # GitHub has deprecated macos-14 and will take it away: its failure shows,
-    # but holds up no release. Read it before you ship; 15 and 26 must pass.
-    continue-on-error: ${{ matrix.os == 'macos-14' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4

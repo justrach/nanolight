@@ -15,7 +15,7 @@ cask "nanolight" do
   # The app updates itself; brew only installs it the first time.
   auto_updates true
   depends_on arch: :arm64
-  depends_on macos: :sonoma
+  depends_on macos: :tahoe
 
   app "Nanolight.app"
 end

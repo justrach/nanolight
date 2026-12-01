@@ -23,9 +23,9 @@ bundle="$out/Nanolight.app"
 dmg="$out/nanolight-macos-arm64.dmg"
 zip="$out/nanolight-macos-arm64.zip"
 
-# For macOS 14 and Apple silicon from the M1 on: a native build would need
+# For macOS 26 and Apple silicon from the M1 on: a native build would need
 # the macOS and the CPU it was built on.
-min_macos=14.0
+min_macos=26.0
 zig build app -Doptimize=ReleaseSafe -Dtarget=aarch64-macos.$min_macos -Dcpu=apple_m1 -Dversion="$version" ${ZIG_FLAGS:-}
 if ! vtool -show-build zig-out/Nanolight.app/Contents/MacOS/nanolight | grep -q "minos $min_macos\$"; then
   echo "Nanolight is not built for macOS $min_macos:" >&2
