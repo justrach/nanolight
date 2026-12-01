@@ -96,7 +96,8 @@ pub fn dir(gpa: std.mem.Allocator) ![]u8 {
 }
 
 /// Adds each script command in the folder (and a folder down) to `ix`,
-/// and the row that opens the folder.
+/// and the row that opens the folder; each folder and file noted as read
+/// (`Index.saw`).
 pub fn scan(ix: *Index, gpa: std.mem.Allocator) void {
     ix.addIn("Script Commands Folder", folder_path, "Raycast") catch {};
     const root = dir(gpa) catch return;
@@ -105,6 +106,7 @@ pub fn scan(ix: *Index, gpa: std.mem.Allocator) void {
 }
 
 fn scanDir(ix: *Index, gpa: std.mem.Allocator, path: []const u8, depth: u8) void {
+    ix.saw(io(), path);
     var d = std.Io.Dir.cwd().openDir(io(), path, .{ .iterate = true }) catch return;
     defer d.close(io());
     var it = d.iterate();
@@ -120,6 +122,7 @@ fn scanDir(ix: *Index, gpa: std.mem.Allocator, path: []const u8, depth: u8) void
         }
         // The header is in the first lines: the file's first 8 KB.
         var buf: [8192]u8 = undefined;
+        ix.saw(io(), full);
         const head = d.readFile(io(), e.name, &buf) catch continue;
         const m = parse(a, head) orelse continue;
         const row = std.fmt.allocPrint(a, "{s}{s}", .{ prefix, full }) catch continue;

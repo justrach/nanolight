@@ -11,6 +11,8 @@ const model = @import("raycast_model.zig");
 const pview = @import("view.zig");
 const results = @import("results.zig");
 const Palette = pview.Palette;
+const motions = @import("motions.zig");
+const motion = ui.motion;
 
 const row_h: f32 = 44;
 const section_h: f32 = 26;
@@ -44,6 +46,12 @@ pub const Ext = struct {
     sel: usize = 0,
     actions_open: bool = false,
     act_sel: usize = 0,
+    /// Each start and each ⌘K opening comes in again (motions.zig).
+    gen: u32 = 0,
+    act_gen: u32 = 0,
+    /// When esc or ⌘K closed the actions: they go as a menu does. An
+    /// action run, or a new view, takes them away at once.
+    acts_closed_at: f64 = -10,
     took_return: bool = false,
     /// A toast or HUD, said in the footer for a while.
     note_buf: [200]u8 = undefined,
@@ -70,6 +78,7 @@ pub const Ext = struct {
         e.icon = icon;
         e.to = to;
         e.open = true;
+        e.gen +%= 1;
         e.query.clear();
         e.query.focus();
         e.sent = std.hash.Wyhash.hash(0, "");
@@ -103,6 +112,7 @@ pub const Ext = struct {
     pub fn show(e: *Ext, arena: std.heap.ArenaAllocator, v: model.View) void {
         if (e.arena) |*a| a.deinit();
         e.arena = arena;
+        e.acts_closed_at = -10;
         const was_list = if (e.view) |old| old.isList() else true;
         e.view = v;
         // A new kind of view (a push, a pop) starts at the top.
@@ -134,6 +144,7 @@ pub const Ext = struct {
 
     fn run(e: *Ext, a: model.Action) void {
         e.actions_open = false;
+        e.acts_closed_at = -10;
         e.say("action", "id", a.id);
     }
 
@@ -173,7 +184,11 @@ pub const Ext = struct {
     /// The command in the panel (Nanolight.panel calls it while `open`).
     pub fn panel(e: *Ext, c: *ui.Context, n: *pview.Nanolight, p: Palette) void {
         const h = n.follow(e.height());
-        const body = ui.div(c).column().wFull().h(h).clip();
+        // The command's screen comes in in place of the rows (its height
+        // is there at once).
+        ui.key(c, c.print("rc-screen-{d}", .{e.gen}));
+        const in = motions.enter(c, motions.command_in, motions.command_from);
+        const body = ui.div(c).column().wFull().h(h).clip().motion(in);
         defer body.end();
         const v = e.view;
         const acts: []const model.Action = if (v) |vv| vv.actionsAt(e.sel) else &.{};
@@ -182,9 +197,26 @@ pub const Ext = struct {
         ui.div(c).wFull().h(1).bg(p.hair).end();
         const mid = ui.div(c).column().wFull().grow().clip();
         if (e.actions_open) {
+            // ⌘K: a menu, in as one (motions.actions_in).
+            ui.key(c, c.print("rc-acts-{d}", .{e.act_gen}));
+            const box = ui.div(c).column().wFull().grow().motion(motions.enter(c, motions.actions_in, motions.actions_from));
             e.actionList(c, p, acts);
+            box.end();
         } else if (v) |vv| {
+            // Closed by esc or ⌘K, the menu goes as what it covered comes
+            // back: one dissolves into the other (motions.actions_out).
+            const going = motions.closing(c, e.acts_closed_at, motions.actions_out);
+            const crossing = going < 1 and acts.len > 0;
+            const under = ui.div(c).column().wFull().grow().opacity(if (crossing) going else 1);
             if (vv.isList()) e.list(c, p, vv) else if (vv.isForm()) e.form(c, p, vv) else e.detail(c, p, vv);
+            under.end();
+            if (crossing) {
+                // Absolute, so sized outright: the actions' scrolling column
+                // grows into it (left to measure itself, it would be nothing).
+                const over = ui.div(c).absolute().column().size(pview.width, h - pview.header_h - pview.footer_h - 2).motion(motion.menuOut(c, going));
+                e.actionList(c, p, acts);
+                over.end();
+            }
         } else {
             const w = ui.div(c).wFull().h(80).center();
             ui.text(c, "Starting…", .{ .size = 13, .color = p.sub.alpha(0.8) });
@@ -208,6 +240,7 @@ pub const Ext = struct {
         }
         if (!e.actions_open and e.sel != before) if (v) |vv| if (vv.item(e.sel)) |it| e.say("select", "id", it.id);
         if (c.shortcut(.{ .key = 'k', .cmd = true })) {
+            if (e.actions_open) e.acts_closed_at = c.time else e.act_gen +%= 1;
             e.actions_open = !e.actions_open and acts.len > 0;
             e.act_sel = 0;
         }
@@ -231,6 +264,7 @@ pub const Ext = struct {
         if (c.shortcut(.{ .key = S.escape })) {
             if (e.actions_open) {
                 e.actions_open = false;
+                e.acts_closed_at = c.time;
             } else if (e.query.text().len > 0 and v != null and v.?.isList()) {
                 e.query.clear();
             } else e.say("pop", null, null);
@@ -266,12 +300,19 @@ pub const Ext = struct {
             ui.text(c, if (t.len > 0) t else e.name_buf[0..e.name_len], .{ .size = 17, .weight = .semibold, .color = p.text, .truncate = .ellipsis });
             ui.spacer(c);
         }
-        if (v) |vv| if (vv.loading) ui.text(c, "Loading…", .{ .size = 12, .color = p.sub.alpha(0.7) });
+        // Loading comes and goes with the command's process: a fade each way.
+        const loading = if (v) |vv| vv.loading else false;
+        if (motion.present(c, "rc-loading", loading, motions.fade(motions.async_state, true))) |f| {
+            const l = ui.div(c).motion(f);
+            defer l.end();
+            ui.text(c, "Loading…", .{ .size = 12, .color = p.sub.alpha(0.7) });
+        }
     }
 
     fn list(e: *Ext, c: *ui.Context, p: Palette, v: model.View) void {
-        if (v.count() == 0) {
-            const box = ui.div(c).column().wFull().h(80).center().gap(4);
+        // "No Results" fades in as it arrives, and goes at once for rows.
+        if (motion.present(c, "rc-empty", v.count() == 0, motions.fade(motions.async_state, false))) |f| {
+            const box = ui.div(c).column().wFull().h(80).center().gap(4).motion(f);
             defer box.end();
             const empty = v.empty orelse model.Empty{};
             ui.text(c, empty.title orelse (if (v.loading) "Loading…" else "No Results"), .{ .size = 14, .weight = .medium, .color = p.text });
@@ -494,10 +535,12 @@ pub const Ext = struct {
         defer bar.end();
         if (e.icon) |png| _ = ui.image(c, .{ .key = e.name_buf[0..e.name_len], .bytes = png, .max_width = 16, .max_height = 16, .radius = 4, .scale = 2 });
         if (e.note_len > 0 and e.note_at == -1) e.note_at = c.time;
-        if (e.note_len > 0 and c.time - e.note_at < 2.5) {
-            ui.text(c, e.note_buf[0..e.note_len], .{ .size = 12, .weight = .medium, .color = if (e.note_bad) c.theme.danger else p.text, .truncate = .ellipsis });
-            c.animationFrame();
-        } else ui.text(c, e.name_buf[0..e.name_len], .{ .size = 12, .color = p.sub.alpha(0.8), .truncate = .ellipsis });
+        // A toast: in, held without frames, out, then the name back (motions.notice).
+        const said: motions.Notice = if (e.note_len > 0) motions.notice(c, e.note_at, motions.note_hold, motions.notice_fade) else .{};
+        if (said.on) {
+            const tone = if (e.note_bad) c.theme.danger else p.text;
+            ui.text(c, e.note_buf[0..e.note_len], .{ .size = 12, .weight = .medium, .color = tone.alpha(tone.a * said.opacity), .truncate = .ellipsis });
+        } else ui.text(c, e.name_buf[0..e.name_len], .{ .size = 12, .color = p.sub.alpha(0.8 * said.opacity), .truncate = .ellipsis });
         ui.spacer(c);
         if (acts.len == 0) return;
         const v = e.view;

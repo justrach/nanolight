@@ -7,6 +7,7 @@
 //!   zig build test           its search, math, suggestions and panel
 //!   zig build film           the walkthrough's renderer (tools/film.sh)
 //!   zig build promo          the promo's renderer (tools/promo.sh)
+//!   zig build bench          what a keystroke costs the matchers (ReleaseFast)
 //!
 //! Release packages (the signed app, its disk image and the update feed)
 //! are macos/package.sh's; Windows' zip and Linux's tarball, pc/package.sh's.
@@ -99,6 +100,15 @@ pub fn build(b: *std.Build) void {
         .imports = &.{.{ .name = "nanoui", .module = nanoui }},
     }) });
     b.step("promo", "Build the promo's renderer (zig-out/bin/nanolight-promo)").dependOn(&b.addInstallArtifact(promo, .{}).step);
+
+    // What a keystroke costs the matchers (src/bench.zig), always ReleaseFast.
+    const bench = b.addExecutable(.{ .name = "nanolight-bench", .root_module = b.createModule(.{
+        .root_source_file = b.path("src/bench.zig"),
+        .target = target,
+        .optimize = .ReleaseFast,
+        .imports = &.{.{ .name = "nanoui", .module = b.dependency("nanoui", .{ .target = target, .optimize = .ReleaseFast }).module("nanoui") }},
+    }) });
+    b.step("bench", "Time app and browse ranking per keystroke (ReleaseFast)").dependOn(&b.addRunArtifact(bench).step);
 }
 
 /// Nanolight as a Mac app: its program, its icon, and an Info.plist that

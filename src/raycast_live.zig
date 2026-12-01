@@ -106,29 +106,59 @@ fn redraw(ctx: *anyopaque) void {
 pub fn rescan(ctx: *anyopaque) void {
     const l = live(ctx);
     const env = l.env orelse return;
-    const ix = l.s.index;
-    ix.deinit();
-    ix.* = .init(l.app.gpa);
-    fill(l, ix, env);
+    _ = reload(l, env, true);
     changed(l);
+}
+
+/// The apps and commands found the first time (main.zig), into the empty
+/// index.
+pub fn load(l: *Live) void {
+    const env = l.env orelse return;
+    fill(l, l.s.index, env, null);
 }
 
 /// As the panel opens: an app installed or removed since Nanolight started
-/// is found (#15; after omerdikyol's #4). A look at a few folders; when it
-/// finds what the index has, the index stays, its icons with it.
+/// is found (#15; after omerdikyol's #4). First a look at the dates of the
+/// folders and files the last scan read (`Index.stale`): when none changed
+/// the index stays, nothing scanned. Else a scan, the names and icons of
+/// the apps still there kept; when it finds what the index has, the index
+/// stays.
 pub fn refresh(ctx: *anyopaque) void {
     const l = live(ctx);
     const env = l.env orelse return;
-    var fresh: apps.Index = .init(l.app.gpa);
-    fill(l, &fresh, env);
-    if (l.s.index.same(&fresh)) return fresh.deinit();
-    l.s.index.deinit();
-    l.s.index.* = fresh;
-    changed(l);
+    if (!l.s.index.stale(l.app.io)) return;
+    if (reload(l, env, true)) changed(l);
 }
 
-fn fill(l: *Live, ix: *apps.Index, env: *const std.process.Environ.Map) void {
-    apps.scanSystem(ix, l.app.io, env);
+/// Once the panel is away, every few minutes (`Index.due`): a full scan,
+/// every name asked again, for what the dates can't tell (an app renamed
+/// inside its bundle, another language).
+pub fn recheck(l: *Live) void {
+    const env = l.env orelse return;
+    if (!l.s.index.due(l.app.io)) return;
+    if (reload(l, env, false)) changed(l);
+}
+
+/// A scan into a fresh index, the icons (and with `reuse` the names) of
+/// the apps still there taken from the old one. True when it found other
+/// rows and took the old index's place.
+fn reload(l: *Live, env: *const std.process.Environ.Map, reuse: bool) bool {
+    const ix = l.s.index;
+    var fresh: apps.Index = .init(l.app.gpa);
+    fill(l, &fresh, env, if (reuse) ix else null);
+    if (ix.same(&fresh)) {
+        ix.took(&fresh);
+        fresh.deinit();
+        return false;
+    }
+    fresh.keepIcons(ix);
+    ix.deinit();
+    ix.* = fresh;
+    return true;
+}
+
+fn fill(l: *Live, ix: *apps.Index, env: *const std.process.Environ.Map, prior: ?*const apps.Index) void {
+    apps.collect(ix, l.app.io, env, prior);
     // TypeScript extensions only where Node is (the user's own; none is
     // shipped); script commands everywhere.
     if (l.runner.node != null) raycast.scan(ix, l.app.gpa);

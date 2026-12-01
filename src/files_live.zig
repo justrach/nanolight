@@ -12,7 +12,7 @@ pub fn askFiles(ctx: *anyopaque, q: []const u8) void {
     const l: *Live = @ptrCast(@alignCast(ctx));
     @memcpy(l.files.query[0..q.len], q);
     l.files.len = q.len;
-    l.files.epoch +%= 1;
+    _ = l.files.epoch.fetchAdd(1, .release);
     l.files.waiting += 1;
     nanoui.App.after(suggest.pause_ms, l, struct {
         fn f(c: ?*anyopaque) callconv(.c) void {
@@ -24,16 +24,16 @@ pub fn askFiles(ctx: *anyopaque, q: []const u8) void {
 }
 
 fn sendFiles(l: *Live) void {
-    if (!mac or l.files.busy or l.files.waiting > 0 or l.files.sent == l.files.epoch or !l.s.files_on) return;
+    if (!mac or l.files.busy or l.files.waiting > 0 or l.files.sent == l.files.epoch.load(.monotonic) or !l.s.files_on) return;
     const q = l.files.query[0..l.files.len];
     if (!std.mem.eql(u8, q, std.mem.trim(u8, l.s.query.text(), " \t\r\n"))) return;
     const a = l.app.gpa.create(FileAsk) catch return;
-    a.* = .{ .live = l, .len = q.len, .epoch = l.files.epoch, .found = .{ .allocator = l.app.gpa } };
+    a.* = .{ .live = l, .len = q.len, .epoch = l.files.epoch.load(.monotonic), .found = .{ .allocator = l.app.gpa } };
     @memcpy(a.text[0..q.len], q);
     a.locations = l.kv.get(l.app.gpa, files.locations_key) catch null;
     a.exclusions = l.kv.get(l.app.gpa, files.exclusions_key) catch null;
     l.files.busy = true;
-    l.files.sent = l.files.epoch;
+    l.files.sent = l.files.epoch.load(.monotonic);
     const thread = std.Thread.spawn(.{}, FileAsk.run, .{a}) catch {
         l.files.busy = false;
         a.destroy();
@@ -55,11 +55,13 @@ const FileAsk = struct {
 
     fn run(a: *FileAsk) void {
         const q = a.text[0..a.len];
+        // A keystroke since this was sent ends it early: its answer would be dropped.
+        const stop: files.Stop = .{ .epoch = &a.live.files.epoch, .mine = a.epoch };
         if (files.isPath(q)) {
             files.complete(a.live.app.io, q, &a.found);
             a.ok = true;
-        } else a.ok = files.find(a.live.app.io, q, a.locations orelse "", a.exclusions orelse "", &a.found);
-        if (a.ok) a.found.icons();
+        } else a.ok = files.find(a.live.app.io, q, a.locations orelse "", a.exclusions orelse "", &a.found, stop);
+        if (a.ok and !stop.now()) a.found.icons();
         nanoui.App.after(0, a, done);
     }
 
@@ -68,7 +70,7 @@ const FileAsk = struct {
         const l = a.live;
         defer a.destroy();
         l.files.busy = false;
-        if (a.ok and a.epoch == l.files.epoch) {
+        if (a.ok and a.epoch == l.files.epoch.load(.monotonic)) {
             l.s.filesAnswered(a.text[0..a.len], &a.found);
             if (l.window) |w| w.redraw();
         }
@@ -88,7 +90,8 @@ pub const State = struct {
     query: [files.max_path]u8 = undefined,
     len: usize = 0,
     waiting: u32 = 0,
-    epoch: u64 = 0,
+    /// Bumped (main thread) at each query; the worker reads it to stop.
+    epoch: std.atomic.Value(u64) = .init(0),
     sent: u64 = 0,
     busy: bool = false,
 };
