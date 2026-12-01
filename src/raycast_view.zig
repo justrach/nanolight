@@ -110,10 +110,11 @@ pub const Ext = struct {
 
     /// The host's new top view; `arena` holds it and is now this one's.
     pub fn show(e: *Ext, arena: std.heap.ArenaAllocator, v: model.View) void {
+        // The view before lives in the arena before: asked while it is there.
+        const was_list = if (e.view) |old| old.isList() else true;
         if (e.arena) |*a| a.deinit();
         e.arena = arena;
         e.acts_closed_at = -10;
-        const was_list = if (e.view) |old| old.isList() else true;
         e.view = v;
         // A new kind of view (a push, a pop) starts at the top.
         if (!v.isList() or !was_list) e.sel = 0;
