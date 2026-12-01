@@ -137,7 +137,7 @@ pub fn infoPlist(b: *std.Build, version: []const u8) []const u8 {
         \\  <key>CFBundleShortVersionString</key><string>{s}</string>
         \\  <key>CFBundleVersion</key><string>{s}</string>
         \\  <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
-        \\  <key>LSMinimumSystemVersion</key><string>14.0</string>
+        \\  <key>LSMinimumSystemVersion</key><string>26.0</string>
         \\  <key>LSUIElement</key><true/>
         \\  <key>NSPrincipalClass</key><string>NSApplication</string>
         \\  <key>NSHighResolutionCapable</key><true/>

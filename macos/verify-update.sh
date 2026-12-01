@@ -51,6 +51,18 @@ die() {
             echo "--- the app's log"
             tail -20 "$work/app.log"
         fi
+        # The updater says only that a command failed: its own commands
+        # (nanoui's update.zig: /usr/bin/curl, with the little an app that
+        # `open` started has in its environment), asked again here.
+        echo "--- the feed, asked as the updater asks ($(sw_vers -productVersion), $(/usr/bin/curl --version | head -1))"
+        for f in manifest.json "$asset"; do
+            env -i /usr/bin/curl -fsSL --max-time 60 -o /dev/null \
+                -w "$f: %{http_code}, %{size_download} bytes, %{time_total} s, from %{remote_ip}\n" "$releases/$to/$f" 2>&1 ||
+                echo "$f: curl failed ($?)"
+        done
+        echo "--- what the updater kept"
+        ls -laR "$cache/updates" 2>&1 | head -30
+        codesign -dv --verbose=2 "$app" 2>&1 | grep -E "^(Identifier|TeamIdentifier|Authority|Runtime)" || echo "codesign -dv failed ($?)"
         crashes=$(ls -t "$HOME"/Library/Logs/DiagnosticReports/*anolight* 2>/dev/null | head -1 || true)
         if [ -n "$crashes" ]; then
             echo "--- $crashes"

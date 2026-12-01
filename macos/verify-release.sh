@@ -101,9 +101,13 @@ same_build() { # the disk image's app and the update's are one signed build
     [ -n "$a" ] && [ "$a" = "$b" ] || { echo "$a / $b"; return 1; }
 }
 
-for_macos_14() {
+# Built for the macOS it promises or one before (releases up to v0.2.14
+# were for 14), never for the newer macOS it happened to be built on.
+min_macos=26
+built_for() {
     [ "$(lipo -archs "$1")" = arm64 ] || { lipo -archs "$1"; return 1; }
-    vtool -show-build "$1" | grep -q 'minos 14.0$' || { vtool -show-build "$1"; return 1; }
+    minos=$(vtool -show-build "$1" | awk '$1 == "minos" {print $2}')
+    [ -n "$minos" ] && [ "${minos%%.*}" -le "$min_macos" ] || { vtool -show-build "$1"; return 1; }
 }
 
 prints_version() {
@@ -167,7 +171,7 @@ check "installed copy: Gatekeeper, quarantined" notarized -t exec "$installed"
 check "installed copy: syspolicy_check" syspolicy_check distribution "$installed"
 xattr -r -d com.apple.quarantine "$installed"
 bin="$installed/Contents/MacOS/nanolight"
-check "installed copy: arm64, for macOS 14" for_macos_14 "$bin"
+check "installed copy: arm64, for macOS $min_macos or before" built_for "$bin"
 check "installed copy: runs, says $version" prints_version "$bin"
 check "installed copy: runs hardened, draws" draws "$bin" "$work/panel.png"
 [ -z "${KEEP_SNAPSHOT:-}" ] || cp "$work/panel.png" "$KEEP_SNAPSHOT" 2>/dev/null || true

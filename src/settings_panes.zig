@@ -189,7 +189,7 @@ test "panes are found by name and by the words people use (#12)" {
 
 test "every pane's extension is on this Mac's macOS, or is known not to be" {
     if (!mac) return error.SkipZigTest;
-    // The panes every Mac running Nanolight has (macOS 14 or later): a
+    // The panes every Mac running Nanolight has (macOS 26 or later): a
     // typo in a bundle name here would hide its pane for good.
     for ([_][]const u8{ "Wi-Fi", "Bluetooth", "Network", "Sound", "General", "Appearance", "Keyboard", "Displays", "Login Items & Extensions", "Privacy & Security" }) |want| {
         const i = for (all, 0..) |p, k| {
