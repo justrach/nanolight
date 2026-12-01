@@ -1,8 +1,9 @@
 #!/bin/sh
 # Builds Nanolight.app and nanolight-macos-arm64.dmg in zig-out/package, and
 # the update the app's updater reads from the release:
-# nanolight-macos-arm64.zip and manifest.json (its version and the zip's
-# sha256).
+# nanolight-macos26-arm64.zip and manifest.json (its version and the zip's
+# sha256). The zip's name says the macOS it needs: copies on macOS 14 and 15
+# ask for nanolight-macos-arm64.zip (src/main.zig), and must not find it.
 #
 #   VERSION=0.1.0 sh macos/package.sh
 #
@@ -21,7 +22,7 @@ version="${version#v}"
 out=zig-out/package
 bundle="$out/Nanolight.app"
 dmg="$out/nanolight-macos-arm64.dmg"
-zip="$out/nanolight-macos-arm64.zip"
+zip="$out/nanolight-macos26-arm64.zip"
 
 # For macOS 26 and Apple silicon from the M1 on: a native build would need
 # the macOS and the CPU it was built on.
