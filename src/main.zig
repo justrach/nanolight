@@ -629,12 +629,6 @@ const AskRates = struct {
     }
 };
 
-/// This platform's archive in each release (macos/package.sh, pc/package.sh).
-const asset = switch (builtin.os.tag) {
-    .macos => "nanolight-macos-arm64.zip",
-    .windows => "nanolight-windows-x86_64.zip",
-    else => "nanolight-linux-" ++ @tagName(builtin.cpu.arch) ++ ".tar.gz",
-};
 const version = @import("build_options").version;
 extern "c" fn setenv(name: [*:0]const u8, value: [*:0]const u8, overwrite: c_int) c_int;
 
@@ -735,7 +729,8 @@ pub fn main(init: std.process.Init) !void {
     // can't replace itself, and leaves the item off.
     const updater = nanoui.Updater.start(init, .{
         .repo = "justrach/nanolight",
-        .asset = asset,
+        // On a Mac, by the macOS it runs on (asset.zig).
+        .asset = @import("asset.zig").name(),
         .version = version,
         .name = "Nanolight",
         .changed = .{ .ctx = &live, .func = Live.updated },

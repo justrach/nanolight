@@ -33,6 +33,7 @@ test {
     _ = @import("tests_panel.zig");
     _ = @import("tests_motion.zig");
     _ = @import("motions.zig");
+    _ = @import("asset.zig");
     switch (@import("builtin").os.tag) {
         .macos => {
             _ = @import("single_mac.zig");
