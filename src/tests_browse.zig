@@ -1,5 +1,6 @@
 //! Integration and security tests for browse <-> Nanolight companion behavior.
 const std = @import("std");
+const font = @import("font.zig");
 const builtin = @import("builtin");
 const nanoui = @import("nanoui");
 const ui = nanoui.ui;
@@ -381,7 +382,7 @@ test "Nanolight keeps native preview on Return and routes web actions through br
     s.reveal();
 
     var t: ui.Tester = undefined;
-    try t.init(gpa, .init(&s, view.Nanolight.view), .{ .width = view.width, .height = view.max_height, .dark = true });
+    try t.init(gpa, .init(&s, view.Nanolight.view), .{ .width = view.width, .height = view.max_height, .theme = font.themed(.dark_theme) });
     defer t.deinit();
     t.settle(1);
 
@@ -458,7 +459,7 @@ test "Nanolight offers smooth Install browse flow and fits Settings within max_h
     s.reveal();
 
     var t: ui.Tester = undefined;
-    try t.init(gpa, .init(&s, view.Nanolight.view), .{ .width = view.width, .height = view.max_height, .dark = true });
+    try t.init(gpa, .init(&s, view.Nanolight.view), .{ .width = view.width, .height = view.max_height, .theme = font.themed(.dark_theme) });
     defer t.deinit();
     t.settle(1);
 

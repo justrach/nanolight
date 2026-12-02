@@ -2,6 +2,7 @@
 //! Tester: a script's output, a list's rows and actions, a form. No
 //! process runs; what a host would say is handed to the screen directly.
 const std = @import("std");
+const font = @import("font.zig");
 const nanoui = @import("nanoui");
 const ui = nanoui.ui;
 const Index = @import("apps.zig").Index;
@@ -43,7 +44,7 @@ test "a script's output shows every line, and Escape gives the search its keys b
     var heard: Heard = .{};
     ext.start("System Info", null, .{ .ctx = &heard, .func = Heard.said });
     var t: ui.Tester = undefined;
-    try t.init(gpa, .init(&s, view.Nanolight.view), .{ .width = view.width, .height = view.max_height, .dark = true });
+    try t.init(gpa, .init(&s, view.Nanolight.view), .{ .width = view.width, .height = view.max_height, .theme = font.themed(.dark_theme) });
     defer t.deinit();
     // As a script prints: its first line, then the rest.
     for ([_][]const u8{ "", "Linux 6.17 on x86_64\n", "Linux 6.17 on x86_64\nUp: 3 min\n\nFilesystem Size Used\n/dev/vda1 10G 2G" }) |sofar| {
@@ -85,7 +86,7 @@ test "a list's rows, its actions on ⌘K, and Return runs the first" {
     const m = try model.parse(arena.allocator(), line);
     ext.show(arena, m.view.?);
     var t: ui.Tester = undefined;
-    try t.init(gpa, .init(&s, view.Nanolight.view), .{ .width = view.width, .height = view.max_height, .dark = true });
+    try t.init(gpa, .init(&s, view.Nanolight.view), .{ .width = view.width, .height = view.max_height, .theme = font.themed(.dark_theme) });
     defer t.deinit();
     t.settle(1);
     try std.testing.expect(t.hasText("Front Page"));
@@ -119,7 +120,7 @@ test "a script's arguments: typed at once, Return runs it" {
     const acts = try a.dupe(model.Action, &.{.{ .id = "run", .title = "Run" }});
     ext.show(arena, .{ .kind = "form", .title = "Greet", .fields = fields, .actions = acts });
     var t: ui.Tester = undefined;
-    try t.init(gpa, .init(&s, view.Nanolight.view), .{ .width = view.width, .height = view.max_height, .dark = true });
+    try t.init(gpa, .init(&s, view.Nanolight.view), .{ .width = view.width, .height = view.max_height, .theme = font.themed(.dark_theme) });
     defer t.deinit();
     t.settle(1);
     t.typeText("Rach");
@@ -147,7 +148,7 @@ test "a compact script's last line, as the detail's heading" {
     const md = try arena.allocator().dupe(u8, "# Hello, Rach - from a script");
     ext.show(arena, .{ .kind = "detail", .title = "Greet", .markdown = md });
     var t: ui.Tester = undefined;
-    try t.init(gpa, .init(&s, view.Nanolight.view), .{ .width = view.width, .height = view.max_height, .dark = true });
+    try t.init(gpa, .init(&s, view.Nanolight.view), .{ .width = view.width, .height = view.max_height, .theme = font.themed(.dark_theme) });
     defer t.deinit();
     t.settle(1);
     if (std.c.getenv("NANOLIGHT_SHOT2")) |p| try t.screenshot(std.mem.span(p));

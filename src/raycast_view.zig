@@ -5,6 +5,7 @@
 //! it shows comes from its host process (raycast.zig) as `View`s; keys and
 //! choices go back as messages (raycast_model.zig's `say`).
 const std = @import("std");
+const font = @import("font.zig");
 const nanoui = @import("nanoui");
 const ui = nanoui.ui;
 const model = @import("raycast_model.zig");
@@ -525,7 +526,7 @@ pub const Ext = struct {
             if (r.clicked()) e.run(a);
             ui.text(c, a.title, .{ .size = 13.5, .weight = .medium, .color = p.text });
             ui.spacer(c);
-            if (i == 0) ui.kbd(c, "↩") else if (i == 1) ui.kbd(c, results.mod ++ "↩");
+            if (i == 0) font.kbd(c, "↩") else if (i == 1) font.kbd(c, results.mod ++ "↩");
             r.end();
         }
     }
@@ -547,11 +548,11 @@ pub const Ext = struct {
         const v = e.view;
         const form_view = v != null and v.?.isForm();
         ui.text(c, acts[0].title, .{ .size = 12, .weight = .medium, .color = p.text.alpha(0.85) });
-        ui.kbd(c, if (form_view and hasArea(v.?)) results.mod ++ "↩" else "↩");
+        font.kbd(c, if (form_view and hasArea(v.?)) results.mod ++ "↩" else "↩");
         if (acts.len > 1) {
             ui.div(c).w(1).h(14).bg(p.hair).end();
             ui.text(c, "Actions", .{ .size = 12, .color = p.sub.alpha(0.8) });
-            ui.kbd(c, results.mod ++ "K");
+            font.kbd(c, results.mod ++ "K");
         }
     }
 };

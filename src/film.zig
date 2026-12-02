@@ -10,23 +10,34 @@
 //!
 //! `--reel=motion` plays the motion reel instead (`reel`, below): each of
 //! the panel's motions in turn, named in the caption (REEL=motion
-//! tools/film.sh). `--length` prints the chosen script's length.
+//! tools/film.sh). `--reel=launch` plays the release film's cut (`launch`),
+//! made to be shown on a laptop's screen. `--length` prints the chosen
+//! script's length.
+//!
+//! `--stage=WxH` sets the desktop's size in points (1280x720 unless said;
+//! 1512x982 is a 14-inch MacBook Pro's own screen); frames are 1.5 pixels
+//! a point, and `--size` prints them as ffmpeg's `-s` takes it (2268x1473).
+//! `--scale=N` draws N pixels a point instead, and `--view=X,Y,W,H` only
+//! that part of the stage (in points): with `--still=`, a sharp close-up of
+//! a corner of the screen, for the release film's macro of the display.
 const std = @import("std");
 const nanoui = @import("nanoui");
 const ui = nanoui.ui;
 const Index = @import("apps.zig").Index;
 const view = @import("view.zig");
+const settings_view = @import("settings_view.zig");
 const results = @import("results.zig");
 const Stage = @import("stage.zig").Stage;
 const stage = @import("stage.zig");
 const Ext = @import("raycast_view.zig").Ext;
 const onboard = @import("onboard.zig");
+const font = @import("font.zig");
 
 const fps = 30;
 const scale = 1.5;
 const length: f32 = 26.5;
 
-const Op = union(enum) {
+pub const Op = union(enum) {
     show,
     hide,
     /// The system's appearance turns light.
@@ -52,9 +63,13 @@ const Op = union(enum) {
     welcome_next,
     welcome_key: bool,
     welcome_off,
+    /// The specimen (`type_reel`): this many of its letters typed, and
+    /// the line under it.
+    typed: u8,
+    type_line,
 };
 
-const Step = struct { at: f32, op: Op };
+pub const Step = struct { at: f32, op: Op };
 
 const S = ui.Shortcut;
 const down: Op = .{ .key = .{ .sc = .{ .key = S.down }, .label = "↓" } };
@@ -111,9 +126,24 @@ const script = [_]Step{
 
 /// What a script is: its steps, how long it runs, and the cuts the sound
 /// gets besides those its steps make.
-const Script = struct { steps: []const Step, length: f32, cuts: []const f32 = &.{} };
+pub const Script = struct {
+    steps: []const Step,
+    length: f32,
+    cuts: []const f32 = &.{},
+    /// It shows a command's screen and the welcome.
+    ext: bool = false,
+    /// Where the panel's top sits, when Settings (the tallest it gets) has
+    /// to fit; else 118 points down, lower by half a taller stage's extra.
+    panel_y: ?f32 = null,
+    /// Or this far down the stage, as the app puts it on a screen (a fifth
+    /// of the way down, panel_mac.zig's `place`): see `panelTop`.
+    panel_down: ?f32 = null,
+    /// A specimen instead of the desktop: this word typed on black.
+    specimen: ?[]const u8 = null,
+    caption_scale: f32 = 1,
+};
 
-const walkthrough: Script = .{ .steps = &script, .length = length, .cuts = &.{15.4} };
+pub const walkthrough: Script = .{ .steps = &script, .length = length, .cuts = &.{15.4} };
 
 const cmd_k: Op = .{ .key = .{ .sc = .{ .key = 'k', .cmd = true }, .label = "⌘K" } };
 const settings_key: Op = .{ .key = .{ .sc = .{ .key = ',', .cmd = true }, .label = "⌘," } };
@@ -166,13 +196,116 @@ const reel_steps = [_]Step{
     .{ .at = 19.2, .op = .{ .caption = "" } },
 };
 
-const reel: Script = .{ .steps = &reel_steps, .length = 19.5 };
+pub const reel: Script = .{ .steps = &reel_steps, .length = 19.5, .ext = true, .panel_y = 38 };
+
+/// The launch reel, for the release's film, which shows it on a laptop's
+/// screen (`--stage=1512x982`, the 14-inch MacBook Pro's): the desktop
+/// bare while the lid opens and
+/// again at the end, no title cards (the film has its own), the best of
+/// the motion reel at a brisker pace, and captions that say what each
+/// thing is for, large enough to read across the room.
+const launch_steps = [_]Step{
+    .{ .at = 0.0, .op = .intro_off },
+    .{ .at = 1.0, .op = .show },
+    .{ .at = 1.0, .op = .{ .caption = "Opens in 140 ms" } },
+    .{ .at = 1.8, .op = .{ .caption = "Typing never waits" } },
+} ++ typing(1.9, "saf", 0.13) ++ [_]Step{
+    .{ .at = 2.9, .op = .clear },
+    .{ .at = 2.9, .op = .{ .caption = "Initials work too" } },
+    // Font Book: an app every Mac has, first for its initials on any of them.
+} ++ typing(3.1, "fb", 0.15) ++ [_]Step{
+    .{ .at = 4.0, .op = .clear },
+    .{ .at = 4.0, .op = .{ .caption = "Math as you type" } },
+} ++ typing(4.15, "2^10 * 3", 0.055) ++ [_]Step{
+    .{ .at = 5.0, .op = .enter },
+    .{ .at = 5.0, .op = .{ .caption = "↩ copies the answer" } },
+    // Copied goes by itself at about 6.5; Settings waits for it.
+    .{ .at = 6.6, .op = .clear },
+    .{ .at = 6.7, .op = settings_key },
+    .{ .at = 6.7, .op = .{ .caption = "Settings: one key" } },
+    .{ .at = 7.2, .op = down },
+    .{ .at = 7.5, .op = space },
+    .{ .at = 7.5, .op = .{ .caption = "New motion throughout" } },
+    .{ .at = 8.1, .op = space },
+    .{ .at = 8.5, .op = up },
+    .{ .at = 8.65, .op = up },
+    .{ .at = 8.9, .op = right },
+    .{ .at = 9.5, .op = left },
+    .{ .at = 10.0, .op = esc },
+    .{ .at = 10.2, .op = .command },
+    .{ .at = 10.2, .op = .{ .caption = "Raycast extensions, built in" } },
+    .{ .at = 10.8, .op = .{ .note = "Copied Link" } },
+    .{ .at = 11.4, .op = cmd_k },
+    .{ .at = 11.4, .op = .{ .caption = "⌘K: every action" } },
+    .{ .at = 12.2, .op = esc },
+    // Gone, and the key cap and the timing with it, by 13.3: the last
+    // half second and more is the desktop alone.
+    .{ .at = 12.9, .op = .hide },
+    .{ .at = 12.9, .op = .{ .caption = "" } },
+};
+
+pub const launch: Script = .{ .steps = &launch_steps, .length = 14, .ext = true, .panel_down = 0.2, .caption_scale = 1.5 };
+
+/// Where a script's panel has its top on a stage `h` points tall: a
+/// `panel_down` share of the way down, as the app places it, but high
+/// enough that Settings (the tallest the panel gets) ends 16 points above
+/// the caption's row, and below the menu bar; else `panel_y`, else 118
+/// points down, lower by half a taller stage's extra.
+pub fn panelTop(sc: Script, h: f32) f32 {
+    const share = sc.panel_down orelse return sc.panel_y orelse 118 + (h - stage.height) / 2;
+    const room = stage.captionTop(h, sc.caption_scale) - 16 - settings_view.height;
+    return @max(stage.barHeight(h) + 10, @min(@round(h * share), room));
+}
+
+/// The type reel, for the release film's Nanosans beat: the word typed on
+/// a black screen in the app's own typeface, as the film's keys go down,
+/// and a line under it once it's whole. The film presses each key at its
+/// letter's `typed` step (`--cues` says when, as clicks).
+pub const type_word = "Nanosans";
+pub const type_first: f32 = 0.4;
+pub const type_every: f32 = 0.2;
+const type_steps = blk: {
+    var st: [type_word.len + 1]Step = undefined;
+    for (0..type_word.len) |i| st[i] = .{ .at = type_first + type_every * @as(f32, @floatFromInt(i)), .op = .{ .typed = i + 1 } };
+    st[type_word.len] = .{ .at = 2.6, .op = .type_line };
+    break :blk st;
+};
+pub const type_reel: Script = .{ .steps = &type_steps, .length = 7, .specimen = type_word };
 
 /// The list a command's host would send for the reel.
 const reel_list = "{\"type\":\"render\",\"view\":{\"kind\":\"list\",\"sections\":[{\"title\":\"Front Page\",\"items\":[" ++
     "{\"id\":\"a\",\"title\":\"Show HN: Nanolight\",\"subtitle\":\"a launcher in Zig\",\"icon\":{\"text\":\"1\"},\"accessories\":[\"128\"],\"actions\":[{\"id\":\"open\",\"title\":\"Open in Browser\"},{\"id\":\"copy\",\"title\":\"Copy Link\"},{\"id\":\"hn\",\"title\":\"Open Comments\"}]}," ++
     "{\"id\":\"b\",\"title\":\"Zig 0.17 released\",\"subtitle\":\"ziglang.org\",\"icon\":{\"text\":\"2\"},\"accessories\":[\"96\"],\"actions\":[{\"id\":\"open2\",\"title\":\"Open in Browser\"}]}," ++
     "{\"id\":\"c\",\"title\":\"Liquid Glass, drawn by hand\",\"subtitle\":\"nanoui\",\"icon\":{\"text\":\"3\"},\"accessories\":[\"64\"],\"actions\":[{\"id\":\"open3\",\"title\":\"Open in Browser\"}]}]}]}}";
+
+/// `--stage=`'s "WxH", in points.
+pub fn parseStage(v: []const u8) ![2]f32 {
+    const x = std.mem.indexOfScalar(u8, v, 'x') orelse return error.BadStage;
+    const w = try std.fmt.parseFloat(f32, v[0..x]);
+    const h = try std.fmt.parseFloat(f32, v[x + 1 ..]);
+    // Room for the panel, at the least.
+    if (w < view.width or h < 400) return error.BadStage;
+    return .{ w, h };
+}
+
+/// A stage's frames in pixels.
+pub fn frameSize(size: [2]f32) [2]u32 {
+    return frameSizeAt(size, scale);
+}
+
+/// A stage's frames in pixels at `px` pixels a point.
+pub fn frameSizeAt(size: [2]f32, px: f32) [2]u32 {
+    return .{ @intFromFloat(@round(size[0] * px)), @intFromFloat(@round(size[1] * px)) };
+}
+
+/// `--view=`'s "X,Y,W,H": a part of the stage, in points.
+pub fn parseView(v: []const u8) ![4]f32 {
+    var out: [4]f32 = undefined;
+    var it = std.mem.splitScalar(u8, v, ',');
+    for (&out) |*x| x.* = try std.fmt.parseFloat(f32, it.next() orelse return error.BadView);
+    if (it.next() != null or out[2] <= 0 or out[3] <= 0) return error.BadView;
+    return out;
+}
 
 /// The command's host, in the film: it hears nothing.
 fn unheard(_: *anyopaque, _: []const u8) void {}
@@ -209,7 +342,7 @@ fn cues(io: std.Io, sc: Script) !void {
     var w = std.Io.File.stdout().writer(io, &buf);
     const o = &w.interface;
     for (sc.steps) |st| switch (st.op) {
-        .text, .clear, .enter, .key, .accept, .welcome_next => try o.print("click {d:.3}\n", .{st.at}),
+        .text, .clear, .enter, .key, .accept, .welcome_next, .typed => try o.print("click {d:.3}\n", .{st.at}),
         .show, .outro_on, .command => try o.print("cut {d:.3}\n", .{st.at}),
         else => {},
     };
@@ -242,7 +375,7 @@ fn onboardStills(t: *ui.Tester, d: *Stage, s: *view.Nanolight, prefix: []const u
     o.step = .done;
     t.settle(2);
     try t.screenshot(try std.fmt.bufPrint(&buf, "{s}-3.png", .{prefix}));
-    t.theme = ui.Theme.light;
+    t.theme = font.themed(.light);
     t.settle(2);
     try t.screenshot(try std.fmt.bufPrint(&buf, "{s}-3-light.png", .{prefix}));
 }
@@ -252,6 +385,8 @@ pub fn main(init: std.process.Init) !void {
     const io = init.io;
     const args = try init.minimal.args.toSlice(init.arena.allocator());
     var wall_path: []const u8 = "zig-out/nanolight/wallpaper.jpg";
+    // The version Settings names: the film's build has none of its own.
+    var version: ?[]const u8 = null;
     var stills: std.ArrayList(struct { frame: usize, path: []const u8 }) = .empty;
     defer stills.deinit(gpa);
     var dark = true;
@@ -260,19 +395,39 @@ pub fn main(init: std.process.Init) !void {
     // What the cover's panel has found (`--query=`): "saf" for the README.
     var cover_query: []const u8 = "saf";
     var sc = walkthrough;
-    var say: enum { film, cues, length } = .film;
+    var size: [2]f32 = .{ stage.width, stage.height };
+    var px_scale: f32 = scale;
+    var view_box: ?[4]f32 = null;
+    var say: enum { film, cues, length, size } = .film;
     for (args[1..]) |arg| {
         if (std.mem.eql(u8, arg, "--cues")) {
             say = .cues;
         } else if (std.mem.eql(u8, arg, "--length")) {
             say = .length;
+        } else if (std.mem.eql(u8, arg, "--size")) {
+            say = .size;
         } else if (std.mem.startsWith(u8, arg, "--reel=")) {
-            if (!std.mem.eql(u8, arg["--reel=".len..], "motion")) return error.UnknownReel;
-            sc = reel;
+            const name = arg["--reel=".len..];
+            if (std.mem.eql(u8, name, "motion")) {
+                sc = reel;
+            } else if (std.mem.eql(u8, name, "launch")) {
+                sc = launch;
+            } else if (std.mem.eql(u8, name, "type")) {
+                sc = type_reel;
+            } else return error.UnknownReel;
+        } else if (std.mem.startsWith(u8, arg, "--scale=")) {
+            px_scale = try std.fmt.parseFloat(f32, arg["--scale=".len..]);
+            if (px_scale <= 0 or px_scale > 32) return error.BadScale;
+        } else if (std.mem.startsWith(u8, arg, "--view=")) {
+            view_box = try parseView(arg["--view=".len..]);
+        } else if (std.mem.startsWith(u8, arg, "--stage=")) {
+            size = try parseStage(arg["--stage=".len..]);
         } else if (std.mem.eql(u8, arg, "--light")) {
             dark = false;
         } else if (std.mem.startsWith(u8, arg, "--wallpaper=")) {
             wall_path = arg["--wallpaper=".len..];
+        } else if (std.mem.startsWith(u8, arg, "--version=")) {
+            version = arg["--version=".len..];
         } else if (std.mem.startsWith(u8, arg, "--cover=")) {
             cover = arg["--cover=".len..];
         } else if (std.mem.startsWith(u8, arg, "--query=")) {
@@ -293,6 +448,11 @@ pub fn main(init: std.process.Init) !void {
             var buf: [64]u8 = undefined;
             return std.Io.File.stdout().writeStreamingAll(io, try std.fmt.bufPrint(&buf, "{d}\n", .{sc.length}));
         },
+        .size => {
+            var buf: [64]u8 = undefined;
+            const px = if (view_box) |vb| frameSizeAt(.{ vb[2], vb[3] }, px_scale) else frameSizeAt(size, px_scale);
+            return std.Io.File.stdout().writeStreamingAll(io, try std.fmt.bufPrint(&buf, "{d}x{d}\n", .{ px[0], px[1] }));
+        },
     }
     const wall =std.Io.Dir.cwd().readFileAlloc(io, wall_path, gpa, .limited(64 << 20)) catch null;
     defer if (wall) |w| gpa.free(w);
@@ -304,17 +464,19 @@ pub fn main(init: std.process.Init) !void {
     const scan_ms = (CACurrentMediaTime() - t0) * 1000;
 
     var s: view.Nanolight = .{ .index = &ix, .own_glass = true };
+    if (version) |v| s.settings_ui.version = v;
     defer s.query.deinit();
-    var d: Stage = .{ .s = &s, .wall = wall };
+    var d: Stage = .{ .s = &s, .wall = wall, .width = size[0], .height = size[1], .caption_scale = sc.caption_scale, .specimen = sc.specimen };
+    if (view_box) |vb| {
+        d.view_x = vb[0];
+        d.view_y = vb[1];
+    }
+    d.panel_y = panelTop(sc, d.height);
     s.host = .{ .ctx = &d, .open = Host.open, .hide = Host.hide };
-    // The reel's command and welcome; the walkthrough has neither.
+    // The reels' command and welcome; the walkthrough has neither.
     var ext: Ext = .{ .gpa = gpa, .back = &s.query };
     defer ext.deinit();
-    if (sc.steps.ptr == reel.steps.ptr) {
-        s.ext = &ext;
-        // Higher, so Settings (the tallest it gets in the reel) fits.
-        d.panel_y = 38;
-    }
+    if (sc.ext) s.ext = &ext;
     var hello: onboard.Onboard = .{};
     var unheard_ctx: u8 = 0;
     var worst: f64 = 0;
@@ -328,7 +490,8 @@ pub fn main(init: std.process.Init) !void {
     };
 
     var t: ui.Tester = undefined;
-    try t.init(gpa, .init(&d, Stage.draw), .{ .width = stage.width, .height = stage.height, .scale = scale, .theme = if (dark) ui.Theme.dark_theme else ui.Theme.light });
+    const shown: [2]f32 = if (view_box) |vb| .{ vb[2], vb[3] } else .{ d.width, d.height };
+    try t.init(gpa, .init(&d, Stage.draw), .{ .width = shown[0], .height = shown[1], .scale = px_scale, .theme = font.themed(if (dark) .dark_theme else .light) });
     defer t.deinit();
     t.dt = 1.0 / @as(f32, fps);
     t.time = 0;
@@ -338,8 +501,8 @@ pub fn main(init: std.process.Init) !void {
         d.intro = false;
         d.cover = true;
         d.shown = true;
-        d.panel_x = stage.width - view.width - 56;
-        d.panel_y = 150;
+        d.panel_x = d.width - view.width - 56;
+        d.panel_y = 150 + d.lower();
         s.reveal();
         t.settle(2);
         t.textOps(&.{.{ .insert = cover_query }});
@@ -368,7 +531,7 @@ pub fn main(init: std.process.Init) !void {
                 d.pressed(t.time, "⌘ Space");
             },
             .hide => d.shown = false,
-            .light => t.theme = ui.Theme.light,
+            .light => t.theme = font.themed(.light),
             .accept => {
                 t.ctx.input.ops = &accept_ops;
                 d.pressed(t.time, "→");
@@ -418,6 +581,11 @@ pub fn main(init: std.process.Init) !void {
                 d.pressed(t.time, "⌘ Space");
             },
             .welcome_off => hello.finish(&s, ""),
+            .typed => |k| {
+                d.typed = k;
+                d.typed_at = t.time;
+            },
+            .type_line => d.type_line = true,
         };
         t.frame();
         t.ctx.input.ops = &.{};

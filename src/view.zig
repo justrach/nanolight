@@ -3,6 +3,7 @@
 //! rows, the selection a grey step on its row. Nothing moves
 //! while nothing happens: frames come from keys.
 const std = @import("std");
+const font = @import("font.zig");
 const nanoui = @import("nanoui");
 const ui = nanoui.ui;
 const motion = ui.motion;
@@ -557,8 +558,8 @@ pub const Nanolight = struct {
                 else => "Go",
             };
             ui.text(c, act, .{ .size = 12, .weight = .medium, .color = p.sub });
-            ui.kbd(c, "↩");
-        } else if (i < 9) ui.textf(c, .{ .size = 12, .weight = .medium, .color = p.sub.alpha(0.5), .tabular = true }, "{s}{d}", .{ results.mod, i + 1 });
+            font.kbd(c, "↩");
+        } else if (i < 9) font.keysf(c, .{ .size = 12, .weight = .medium, .color = p.sub.alpha(0.5), .tabular = true }, "{s}{d}", .{ results.mod, i + 1 });
     }
 
     fn calcCard(s: *Nanolight, c: *ui.Context, p: Palette) void {
@@ -645,18 +646,18 @@ pub const Nanolight = struct {
         }
         if (s.previewing) {
             ui.text(c, if (s.useBrowse()) "Open in browse" else "Open in Browser", .{ .size = 12, .weight = .medium, .color = p.text.alpha(0.85) });
-            ui.kbd(c, results.mod ++ "↩");
+            font.kbd(c, results.mod ++ "↩");
             ui.div(c).w(1).h(14).bg(p.hair).end();
             ui.text(c, "Back", .{ .size = 12, .color = p.sub.alpha(0.8) });
-            ui.kbd(c, "esc");
+            font.kbd(c, "esc");
             return;
         }
         if (s.res.n == 0) return;
         ui.text(c, s.res.rows[@min(s.sel, s.res.n - 1)].kind.action(), .{ .size = 12, .weight = .medium, .color = p.text.alpha(0.85) });
-        ui.kbd(c, "↩");
+        font.kbd(c, "↩");
         ui.div(c).w(1).h(14).bg(p.hair).end();
         ui.text(c, "Close", .{ .size = 12, .color = p.sub.alpha(0.8) });
-        ui.kbd(c, "esc");
+        font.kbd(c, "esc");
     }
 
     /// Return on the selected row.

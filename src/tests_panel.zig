@@ -3,6 +3,7 @@
 //! could explain: its height at once, nothing on its way, no row cut by the
 //! header or the footer, and the selection in view unless the wheel moved.
 const std = @import("std");
+const font = @import("font.zig");
 const nanoui = @import("nanoui");
 const ui = nanoui.ui;
 const Index = @import("apps.zig").Index;
@@ -137,7 +138,7 @@ test "any keys, wheel and answers leave a panel that can be explained" {
             fn f(_: *anyopaque, _: f32) void {}
         }.f;
         r.s.reveal();
-        try r.t.init(gpa, .init(&r.s, view.Nanolight.view), .{ .width = view.width, .height = view.max_height, .scale = 1 });
+        try r.t.init(gpa, .init(&r.s, view.Nanolight.view), .{ .width = view.width, .height = view.max_height, .scale = 1, .theme = font.themed(.light) });
         defer r.t.deinit();
         r.t.settle(1);
         var prng: std.Random.DefaultPrng = .init(seed);
@@ -172,7 +173,7 @@ test "a failed answer leaves no words from before, only what is known" {
     s.host = web.host();
     s.reveal();
     var t: ui.Tester = undefined;
-    try t.init(gpa, .init(&s, view.Nanolight.view), .{ .width = view.width, .height = view.max_height });
+    try t.init(gpa, .init(&s, view.Nanolight.view), .{ .width = view.width, .height = view.max_height, .theme = font.themed(.light) });
     defer t.deinit();
     t.settle(1);
     tests.press(&t, &.{.{ .insert = "liq" }});
@@ -221,7 +222,7 @@ test "a full list has no gap under it, and a selected row doesn't shift" {
     s.host = web.host();
     s.reveal();
     var t: ui.Tester = undefined;
-    try t.init(gpa, .init(&s, view.Nanolight.view), .{ .width = view.width, .height = view.max_height });
+    try t.init(gpa, .init(&s, view.Nanolight.view), .{ .width = view.width, .height = view.max_height, .theme = font.themed(.light) });
     defer t.deinit();
     t.settle(1);
     tests.press(&t, &.{.{ .insert = "a" }});

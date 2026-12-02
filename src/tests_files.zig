@@ -1,5 +1,6 @@
 //! File search regression coverage.
 const std = @import("std");
+const font = @import("font.zig");
 const Index = @import("apps.zig").Index;
 const view = @import("view.zig");
 const suggest = @import("suggest.zig");
@@ -312,7 +313,7 @@ test "home-relative file parents survive multiple rows and native text layout" {
         }
     };
     var tester: ui.Tester = undefined;
-    try tester.init(t.allocator, .init(&s, Build.draw), .{ .width = 680, .height = 160 });
+    try tester.init(t.allocator, .init(&s, Build.draw), .{ .width = 680, .height = 160, .theme = font.themed(.light) });
     defer tester.deinit();
     for (0..4) |_| {
         try t.expect(tester.hasText("~/NanolightTestOne"));

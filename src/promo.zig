@@ -27,6 +27,7 @@ const Scene = scene_mod.Scene;
 const Label = scene_mod.Label;
 const model = @import("raycast_model.zig");
 const Ext = @import("raycast_view.zig").Ext;
+const font = @import("font.zig");
 
 /// What Hacker News's extension (raycast/extensions) rendered through
 /// Nanolight's host on 3 November 2026: its first nine stories, ranked.
@@ -248,7 +249,7 @@ pub fn main(init: std.process.Init) !void {
     s.host = sc.host();
     const scale: f32 = if (screen) 1.25 else 3840.0 / scene_mod.width;
     var t: ui.Tester = undefined;
-    try t.init(gpa, .init(&sc, Scene.draw), .{ .width = sc.w, .height = sc.h, .scale = scale, .theme = ui.Theme.dark_theme });
+    try t.init(gpa, .init(&sc, Scene.draw), .{ .width = sc.w, .height = sc.h, .scale = scale, .theme = font.themed(.dark_theme) });
     defer t.deinit();
     t.dt = 1.0 / @as(f32, fps);
 

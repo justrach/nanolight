@@ -6,6 +6,12 @@
 #
 #     tools/film.sh [out.mp4] [--light]
 #     REEL=motion tools/film.sh [out.mp4]   # the motion reel instead
+#     REEL=launch STAGE=1512x982 WALLPAPER=wall.png tools/film.sh [out.mp4]
+#         # the release film's cut, for a 14-inch MacBook Pro's screen
+#
+# STAGE is the desktop's size in points, 1280x720 unless set; the frames
+# are 1.5 pixels a point (`nanolight-film --stage=WxH --size` prints them).
+# WALLPAPER is any picture, cut to fill the stage; Sonoma unless set.
 set -eu
 cd "$(dirname "$0")/.."
 reel="${REEL:-}"
@@ -15,12 +21,14 @@ if [ -n "$reel" ]; then
     reel_flag="--reel=$reel"
     default_out="zig-out/nanolight/nanolight-$reel.mp4"
 fi
+stage_flag=""
+if [ -n "${STAGE:-}" ]; then stage_flag="--stage=$STAGE"; fi
 out="${1:-$default_out}"
 flag="${2:-}"
 dir=zig-out/nanolight
 mkdir -p "$dir" "$(dirname "$out")"
-wall="$dir/wallpaper.jpg"
-if [ ! -f "$wall" ]; then
+wall="${WALLPAPER:-$dir/wallpaper.jpg}"
+if [ -z "${WALLPAPER:-}" ] && [ ! -f "$wall" ]; then
     src="/System/Library/Desktop Pictures/Sonoma.heic"
     sips -s format jpeg -s formatOptions 90 -Z 2560 "$src" --out "$dir/wallpaper-square.jpg" >/dev/null
     sips -c 1440 2560 "$dir/wallpaper-square.jpg" --out "$wall" >/dev/null
@@ -28,13 +36,15 @@ fi
 zig build film -Doptimize=ReleaseFast
 bin=zig-out/bin/nanolight-film
 silent="$dir/silent.mp4"
-# How long the chosen script runs (26.5 for the walkthrough).
+# How long the chosen script runs (26.5 for the walkthrough), and its
+# frames in pixels (1920x1080 unless STAGE says otherwise).
 length=$("$bin" $reel_flag --length)
+size=$("$bin" $stage_flag --size)
 # The cover (the video's thumbnail, the README's picture): the real panel
 # over src/backdrop.jpg, art made with OpenAI's image model.
 "$bin" --wallpaper=src/backdrop.jpg --cover="$dir/cover.png"
 sips -s format jpeg -s formatOptions 90 "$dir/cover.png" --out "$dir/cover.jpg" >/dev/null
-"$bin" --wallpaper="$wall" $reel_flag $flag | ffmpeg -loglevel error -y -f rawvideo -pix_fmt bgra -s 1920x1080 -r 30 -i - \
+"$bin" --wallpaper="$wall" $reel_flag $stage_flag $flag | ffmpeg -loglevel error -y -f rawvideo -pix_fmt bgra -s "$size" -r 30 -i - \
     -c:v libx264 -preset slow -crf 16 -pix_fmt yuv420p "$silent"
 
 tick="0.22*sin(2*PI*2600*t)*exp(-110*t)+0.16*sin(2*PI*1300*t)*exp(-70*t)"

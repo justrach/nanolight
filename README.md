@@ -84,6 +84,7 @@ cd raycast && npm test              # the Raycast extensions' host
 | `src/suggest.zig` | Google's completions: the privacy guard, decoding, the cache (after [browse](https://github.com/justrach/browse)) |
 | `src/preview.zig` | The results page in the panel (WKWebView, the Mac) |
 | `src/panel_mac.zig`, `src/panel_pc.zig` | The panel's window on the Mac, and on Windows and Linux |
+| `src/font.zig`, `src/fonts/` | The panel's typeface, Nanosans, in the binary |
 | `src/linux_theme.zig` | Linux: the panel's colors, corners and font from an optional `~/.config/nanolight/theme.json`, else dark when gsettings says so |
 | `src/hotkey*.zig`, `src/apps_*.zig`, `src/single*.zig`, `src/login.zig`, `src/keychain*.zig` | Each platform's key, apps, single copy, login item and secret |
 | `src/raycast*.zig`, `raycast/` | Raycast extensions: the panel's screen, the Node host and its `@raycast/api` |
@@ -97,3 +98,5 @@ The icon is drawn by `tools/icon.py`. `src/backdrop.jpg` (the film's cover art) 
 ## License
 
 MIT
+
+The panel's typeface is [Nanosans](https://github.com/justrach/nanofont) (Geist with softened corners), under the SIL Open Font License 1.1: [`src/fonts/OFL.txt`](src/fonts/OFL.txt).

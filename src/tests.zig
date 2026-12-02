@@ -1,6 +1,7 @@
 //! Nanolight's parts, and its panel driven through a Tester: keys in,
 //! rows and the clipboard out. Nothing is opened; no window shows.
 const std = @import("std");
+const font = @import("font.zig");
 const nanoui = @import("nanoui");
 const ui = nanoui.ui;
 const Index = @import("apps.zig").Index;
@@ -32,7 +33,9 @@ test {
     _ = @import("answers.zig");
     _ = @import("tests_panel.zig");
     _ = @import("tests_motion.zig");
+    _ = @import("tests_film.zig");
     _ = @import("motions.zig");
+    _ = @import("font.zig");
     switch (@import("builtin").os.tag) {
         .macos => {
             _ = @import("single_mac.zig");
@@ -93,7 +96,7 @@ test "the panel finds, moves, answers and hands off" {
     s.host = .{ .ctx = &probe, .open = Probe.open, .hide = Probe.hide };
     s.reveal();
     var t: ui.Tester = undefined;
-    try t.init(gpa, .init(&s, view.Nanolight.view), .{ .width = view.width, .height = 480, .dark = true });
+    try t.init(gpa, .init(&s, view.Nanolight.view), .{ .width = view.width, .height = 480, .theme = font.themed(.dark_theme) });
     defer t.deinit();
     t.settle(1);
     // No query: suggestions.
@@ -207,7 +210,7 @@ test "Google's completions land below, and a search shows in the panel" {
     s.host = web.host();
     s.reveal();
     var t: ui.Tester = undefined;
-    try t.init(gpa, .init(&s, view.Nanolight.view), .{ .width = view.width, .height = view.max_height, .dark = true });
+    try t.init(gpa, .init(&s, view.Nanolight.view), .{ .width = view.width, .height = view.max_height, .theme = font.themed(.dark_theme) });
     defer t.deinit();
     t.settle(1);
     // An address is never asked about; words are.
@@ -325,7 +328,7 @@ test "the welcome: a key, pressed for real, then a first search" {
     var s: view.Nanolight = .{ .index = &ix, .onboard = &o };
     defer s.query.deinit();
     var t: ui.Tester = undefined;
-    try t.init(gpa, .init(&s, view.Nanolight.view), .{ .width = view.width, .height = 480, .dark = true });
+    try t.init(gpa, .init(&s, view.Nanolight.view), .{ .width = view.width, .height = 480, .theme = font.themed(.dark_theme) });
     defer t.deinit();
     t.settle(1);
     try std.testing.expect(t.hasText("Welcome to Nanolight"));
@@ -467,7 +470,7 @@ test "settings opens from ⌘,, from typing, and from the gear" {
     s.host = prefs.host();
     s.reveal();
     var t: ui.Tester = undefined;
-    try t.init(gpa, .init(&s, view.Nanolight.view), .{ .width = view.width, .height = view.max_height, .dark = true });
+    try t.init(gpa, .init(&s, view.Nanolight.view), .{ .width = view.width, .height = view.max_height, .theme = font.themed(.dark_theme) });
     defer t.deinit();
     t.settle(1);
     // The gear is in the footer, named.
@@ -553,7 +556,7 @@ test "currency conversion shows ECB rates and copies the amount" {
     s.host = .{ .ctx = &probe, .open = Probe.open, .hide = Probe.hide };
     s.reveal();
     var t: ui.Tester = undefined;
-    try t.init(gpa, .init(&s, view.Nanolight.view), .{ .width = view.width, .height = 480, .dark = true });
+    try t.init(gpa, .init(&s, view.Nanolight.view), .{ .width = view.width, .height = 480, .theme = font.themed(.dark_theme) });
     defer t.deinit();
 
     // A known answer, as Frankfurter would return: no network in the test.
@@ -648,7 +651,7 @@ test "on a PC the panel's keys are Ctrl's, and Settings says so" {
     s.host = prefs.host();
     s.reveal();
     var t: ui.Tester = undefined;
-    try t.init(gpa, .init(&s, view.Nanolight.view), .{ .width = view.width, .height = view.max_height, .dark = true });
+    try t.init(gpa, .init(&s, view.Nanolight.view), .{ .width = view.width, .height = view.max_height, .theme = font.themed(.dark_theme) });
     defer t.deinit();
     t.settle(1);
     press(&t, &.{.{ .insert = "s" }});

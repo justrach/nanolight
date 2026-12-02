@@ -1,6 +1,7 @@
 //! Issues #8, #9 and #10 through the Tester: the panel's first frame on
 //! the Mac, searches sent to the browser, and the two Settings rows.
 const std = @import("std");
+const font = @import("font.zig");
 const nanoui = @import("nanoui");
 const ui = nanoui.ui;
 const Index = @import("apps.zig").Index;
@@ -21,7 +22,7 @@ fn firstAndSettled(fades: bool) ![2]ui.Rect {
     defer s.query.deinit();
     s.reveal();
     var t: ui.Tester = undefined;
-    try t.init(gpa, .init(&s, view.Nanolight.view), .{ .width = view.width + 2 * view.shadow_margin, .height = view.max_height, .dark = true });
+    try t.init(gpa, .init(&s, view.Nanolight.view), .{ .width = view.width + 2 * view.shadow_margin, .height = view.max_height, .theme = font.themed(.dark_theme) });
     defer t.deinit();
     t.frame();
     const first = t.findText(placeholder) orelse return error.NoField;
@@ -57,7 +58,7 @@ test "searches can open in the browser, ⌘↩ showing them in the panel (issue 
     s.host = web.host();
     s.reveal();
     var t: ui.Tester = undefined;
-    try t.init(gpa, .init(&s, view.Nanolight.view), .{ .width = view.width, .height = view.max_height, .dark = true });
+    try t.init(gpa, .init(&s, view.Nanolight.view), .{ .width = view.width, .height = view.max_height, .theme = font.themed(.dark_theme) });
     defer t.deinit();
     t.settle(1);
     // Return: the browser, and the panel goes.
@@ -87,7 +88,7 @@ test "Settings hides the menu bar icon and sends searches out (issues #8, #10)" 
     s.host = prefs.host();
     s.openSettings();
     var t: ui.Tester = undefined;
-    try t.init(gpa, .init(&s, view.Nanolight.view), .{ .width = view.width, .height = view.max_height, .dark = true });
+    try t.init(gpa, .init(&s, view.Nanolight.view), .{ .width = view.width, .height = view.max_height, .theme = font.themed(.dark_theme) });
     defer t.deinit();
     t.settle(1);
     try t.clickText("Show in Menu Bar");
@@ -118,7 +119,7 @@ test "Settings' header picks the panel's theme, and keeps it" {
     s.host = prefs.host();
     s.openSettings();
     var t: ui.Tester = undefined;
-    try t.init(gpa, .init(&s, view.Nanolight.view), .{ .width = view.width, .height = view.max_height, .dark = true });
+    try t.init(gpa, .init(&s, view.Nanolight.view), .{ .width = view.width, .height = view.max_height, .theme = font.themed(.dark_theme) });
     defer t.deinit();
     t.settle(1);
     try std.testing.expect(t.findText("System") != null);
@@ -157,7 +158,7 @@ test "System Settings' panes open from the panel, which stays in its window (#12
     s.host = web.host();
     s.reveal();
     var t: ui.Tester = undefined;
-    try t.init(gpa, .init(&s, view.Nanolight.view), .{ .width = view.width, .height = view.max_height, .dark = true });
+    try t.init(gpa, .init(&s, view.Nanolight.view), .{ .width = view.width, .height = view.max_height, .theme = font.themed(.dark_theme) });
     defer t.deinit();
     t.settle(1);
     tests.press(&t, &.{.{ .insert = "login items" }});
@@ -212,7 +213,7 @@ test "the panel keeps one height, and a long list shows whole rows" {
     }.f;
     s.reveal();
     var t: ui.Tester = undefined;
-    try t.init(gpa, .init(&s, view.Nanolight.view), .{ .width = view.width, .height = view.max_height });
+    try t.init(gpa, .init(&s, view.Nanolight.view), .{ .width = view.width, .height = view.max_height, .theme = font.themed(.light) });
     defer t.deinit();
     t.settle(1);
     try std.testing.expectEqual(view.rows_height, s.last_h);
@@ -253,7 +254,7 @@ test "a frame shows the state it was built for: nothing is on its way" {
     s.host = web.host();
     s.reveal();
     var t: ui.Tester = undefined;
-    try t.init(gpa, .init(&s, view.Nanolight.view), .{ .width = view.width, .height = view.rows_height, .scale = 1 });
+    try t.init(gpa, .init(&s, view.Nanolight.view), .{ .width = view.width, .height = view.rows_height, .scale = 1, .theme = font.themed(.light) });
     defer t.deinit();
     t.settle(1);
     fullList(&t, &s);
@@ -298,7 +299,7 @@ test "Google's last rows hold their places until it answers" {
     s.host = web.host();
     s.reveal();
     var t: ui.Tester = undefined;
-    try t.init(gpa, .init(&s, view.Nanolight.view), .{ .width = view.width, .height = view.max_height });
+    try t.init(gpa, .init(&s, view.Nanolight.view), .{ .width = view.width, .height = view.max_height, .theme = font.themed(.light) });
     defer t.deinit();
     t.settle(1);
     tests.press(&t, &.{.{ .insert = "liq" }});
@@ -336,7 +337,7 @@ test "Ask Claude is off until Settings turns it on, and stays as it was left" {
     s.host = web.host();
     s.reveal();
     var t: ui.Tester = undefined;
-    try t.init(gpa, .init(&s, view.Nanolight.view), .{ .width = view.width, .height = view.max_height, .dark = true });
+    try t.init(gpa, .init(&s, view.Nanolight.view), .{ .width = view.width, .height = view.max_height, .theme = font.themed(.dark_theme) });
     defer t.deinit();
     t.settle(1);
     try std.testing.expect(!settings_view.loadClaude(mem.store(), gpa));

@@ -4,6 +4,7 @@
 //! panel's own rectangle becomes the icon beside the name. Labels are
 //! sized against the camera's zoom, so they read the same at every zoom.
 const std = @import("std");
+const font = @import("font.zig");
 const nanoui = @import("nanoui");
 const ui = nanoui.ui;
 const motion = ui.motion;
@@ -118,11 +119,11 @@ pub const Scene = struct {
         defer row.end();
         const pill = ui.div(c).row().gap(10).px(18).h(44).itemsCenter().roundedFull().bg(ui.Color.black.alpha(0.42)).border(ui.Color.white.alpha(0.1));
         defer pill.end();
-        ui.text(c, l.text, .{ .size = 19, .weight = .medium, .color = ui.Color.white.alpha(0.88) });
+        font.keys(c, l.text, .{ .size = 19, .weight = .medium, .color = ui.Color.white.alpha(0.88) });
         if (l.key.len > 0) {
             const k = ui.div(c).row().px(9).h(26).minW(26).justifyCenter().itemsCenter().rounded(7).bg(ui.Color.white.alpha(0.14)).border(ui.Color.white.alpha(0.18));
             defer k.end();
-            ui.text(c, l.key, .{ .size = 14, .weight = .semibold, .color = .white });
+            font.keys(c, l.key, .{ .size = 14, .weight = .semibold, .color = .white });
         }
     }
 
@@ -170,9 +171,10 @@ pub const Scene = struct {
         const z: f32 = if (d.screen) 1.15 else 1;
         const bar = ui.div(c).absolute().offset(0, 0).size(d.w, 26 * z).row().px(16).gap(18).itemsCenter().bg(ui.Color.black.alpha(0.2));
         defer bar.end();
-        const st: ui.TextStyle = .{ .size = 12.5 * z, .weight = .medium, .color = .white };
-        ui.text(c, "\u{F8FF}", .{ .size = 14 * z, .color = .white });
-        ui.text(c, "Finder", .{ .size = 12.5 * z, .weight = .bold, .color = .white });
+        // The Mac's menu bar, in the Mac's font: Nanosans's U+F8FF isn't Apple's logo.
+        const st: ui.TextStyle = .{ .size = 12.5 * z, .weight = .medium, .color = .white, .system_font = true };
+        ui.text(c, "\u{F8FF}", .{ .size = 14 * z, .color = .white, .system_font = true });
+        ui.text(c, "Finder", .{ .size = 12.5 * z, .weight = .bold, .color = .white, .system_font = true });
         for ([_][]const u8{ "File", "Edit", "View", "Go", "Window", "Help" }) |m| ui.text(c, m, st);
         ui.spacer(c);
         {
