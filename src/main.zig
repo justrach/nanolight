@@ -630,8 +630,11 @@ const AskRates = struct {
 };
 
 /// This platform's archive in each release (macos/package.sh, pc/package.sh).
+/// The Mac's names the macOS it needs: the updater never asks what a build
+/// runs on, and copies on macOS 14 and 15 (0.2.15 and before) ask for
+/// nanolight-macos-arm64.zip, which no release for 26 carries.
 const asset = switch (builtin.os.tag) {
-    .macos => "nanolight-macos-arm64.zip",
+    .macos => "nanolight-macos26-arm64.zip",
     .windows => "nanolight-windows-x86_64.zip",
     else => "nanolight-linux-" ++ @tagName(builtin.cpu.arch) ++ ".tar.gz",
 };

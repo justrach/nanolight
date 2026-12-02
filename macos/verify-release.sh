@@ -13,13 +13,16 @@
 # assessed, never run.
 # macos/verify-update.sh does what this can't: launches and updates for real.
 set -eu
+here=$(cd "$(dirname "$0")" && pwd -P)
 
 tag=${1:?usage: sh macos/verify-release.sh vX.Y.Z}
 version=${tag#v}
 # The team every release is signed by; the updater refuses any other.
 team=WWP9DLJ27P
 base=${BASE:-https://github.com/justrach/nanolight/releases/download/$tag}
-macos_zip=nanolight-macos-arm64.zip
+# The update's name changes at v0.2.16 (update-asset.sh).
+. "$here/update-asset.sh"
+macos_zip=$(archive_of "$tag")
 dmg=nanolight-macos-arm64.dmg
 pc="nanolight-windows-x86_64.zip nanolight-linux-x86_64.tar.gz nanolight-linux-aarch64.tar.gz"
 
@@ -54,6 +57,23 @@ import json, sys
 m = json.load(open(sys.argv[1]))
 print(m["version"] if sys.argv[2] == "version" else m["files"][sys.argv[2]]["sha256"])
 ' "$dl/manifest.json" "$1"
+}
+
+unlisted() { # a file the manifest must not name
+    python3 -I -c '
+import json, sys
+sys.exit(1 if sys.argv[2] in json.load(open(sys.argv[1]))["files"] else 0)
+' "$dl/manifest.json" "$1" || { echo "manifest.json lists $1"; return 1; }
+}
+
+unpublished() { # a file the release must not carry: asking for it is a 404
+    case $base in
+    file://*) [ ! -e "${base#file://}/$1" ] || { echo "the release carries $1"; return 1; } ;;
+    *)
+        code=$(curl -sL --retry 3 -r 0-0 -o /dev/null -w '%{http_code}' "$base/$1") || true
+        [ "$code" = 404 ] || { echo "asking for $1 answered ${code:-nothing}, not 404"; return 1; }
+        ;;
+    esac
 }
 
 feed_version() { [ "$(manifest version)" = "$version" ] || { echo "manifest says $(manifest version)"; return 1; }; }
@@ -145,6 +165,13 @@ for f in $pc; do curl -fsSL --retry 3 -o "$dl/$f.sha256" "$base/$f.sha256"; done
 
 check "manifest names $version" feed_version
 for f in "$macos_zip" $pc; do check "manifest's sha256 of $f" feed_sum "$f"; done
+# Copies on macOS 14 and 15 ask for the old name and never ask what a build
+# runs on: given it, they would update to one for 26 that can't open.
+if at_least "$tag" "$first_for_26"; then
+    why="copies on macOS 14 and 15 would take a build for 26 they can't open"
+    check "manifest doesn't list $old_asset ($why)" unlisted "$old_asset"
+    check "release doesn't carry $old_asset ($why)" unpublished "$old_asset"
+fi
 for f in "$dmg" $pc; do check ".sha256 of $f" side_sum "$f"; done
 for f in $pc; do check "$f holds the program" holds "$f"; done
 

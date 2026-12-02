@@ -27,7 +27,15 @@ to=${2:?usage: sh macos/verify-update.sh vOLD vNEW}
 from_version=${from#v}
 to_version=${to#v}
 releases=https://github.com/justrach/nanolight/releases/download
-asset=nanolight-macos-arm64.zip
+# A release's update, and the name each copy asks for, change at v0.2.16
+# (update-asset.sh). Every feed here is offered to $from, so it is keyed by
+# the name $from asks for: $to's update, under that name.
+. "$here/update-asset.sh"
+asset=$(asks_for "$from")
+[ "$asset" = "$(archive_of "$to")" ] || {
+    echo "$from asks for $asset, and $to carries $(archive_of "$to"): $from never updates to it" >&2
+    exit 2
+}
 app=/Applications/Nanolight.app
 bin="$app/Contents/MacOS/nanolight"
 cache="$HOME/Library/Caches/Nanolight"
@@ -90,7 +98,7 @@ stop() {
 
 zip_of() { # tag: its update, fetched once
     z="$work/$1.zip"
-    [ -f "$z" ] || curl -fsSL --retry 3 -o "$z" "$releases/$1/$asset"
+    [ -f "$z" ] || curl -fsSL --retry 3 -o "$z" "$releases/$1/$(archive_of "$1")"
     echo "$z"
 }
 
