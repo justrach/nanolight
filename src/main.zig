@@ -476,6 +476,12 @@ pub const Live = struct {
         w.redraw();
     }
 
+    fn showInitial(ctx: *anyopaque) void {
+        const l: *Live = @ptrCast(@alignCast(ctx));
+        const w = l.window orelse return;
+        if (!w.isVisible()) toggle(l);
+    }
+
     fn hooks(l: *Live) @import("onboard.zig").Hooks {
         return .{ .ctx = l, .apply = apply, .fix = fix, .login = login, .done = done };
     }
@@ -786,6 +792,6 @@ pub fn main(init: std.process.Init) !void {
     if (restarted or old != null) {
         const now = if (live.updater) |u| u.current else old.?;
         s.note = std.fmt.bufPrint(&note_buf, "Updated to {s}", .{now}) catch "Updated";
-    } else Live.toggle(&live);
+    } else panel.showOnLaunch(app, &live, Live.showInitial);
     try app.run();
 }
