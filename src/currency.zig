@@ -148,9 +148,17 @@ pub fn parse(query: []const u8) ?Query {
     return q;
 }
 
-/// The address that converts `amount` of `from` into `to`.
-pub fn url(buf: []u8, amount: f64, from: []const u8, to: []const u8) []const u8 {
-    return std.fmt.bufPrint(buf, "https://api.frankfurter.dev/v1/latest?amount={d}&from={s}&to={s}", .{ amount, from, to }) catch "";
+/// Where rates are asked, in order. The second serves the same ECB table in
+/// Frankfurter's answer shape and is asked only when Frankfurter fails.
+pub const hosts = [_][]const u8{
+    "https://api.frankfurter.dev/v1/latest",
+    "https://allratestoday.com/api/compat/frankfurter/latest",
+};
+
+/// The address on `hosts[host]` that converts `amount` of `from` into `to`.
+pub fn url(buf: []u8, host: usize, amount: f64, from: []const u8, to: []const u8) []const u8 {
+    if (host >= hosts.len) return "";
+    return std.fmt.bufPrint(buf, "{s}?amount={d}&from={s}&to={s}", .{ hosts[host], amount, from, to }) catch "";
 }
 
 /// Frankfurter's JSON (`{"amount", "base", "date", "rates": {to: n}}`) as an
@@ -214,6 +222,14 @@ test "conversions parse; math and names do not" {
     try t.expect(parse("safari") == null);
     try t.expect(parse("42") == null);
     try t.expect(isCode("usd") and isCode("EUR") and !isCode("USDT") and !isCode("XY"));
+}
+
+test "rates are asked of Frankfurter first, then the second host" {
+    const t = std.testing;
+    var buf: [256]u8 = undefined;
+    try t.expectEqualStrings("https://api.frankfurter.dev/v1/latest?amount=100&from=USD&to=EUR", url(&buf, 0, 100, "USD", "EUR"));
+    try t.expectEqualStrings("https://allratestoday.com/api/compat/frankfurter/latest?amount=100&from=USD&to=EUR", url(&buf, 1, 100, "USD", "EUR"));
+    try t.expectEqualStrings("", url(&buf, hosts.len, 100, "USD", "EUR"));
 }
 
 test "Frankfurter's answer is read; a wrong base is not" {

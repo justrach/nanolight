@@ -601,6 +601,8 @@ const AskRates = struct {
     amount: f64,
     from: [3]u8 = undefined,
     to: [3]u8 = undefined,
+    /// Which of `currency.hosts` is being asked.
+    host: usize = 0,
 
     fn send(a: *AskRates) void {
         const l = a.live;
@@ -614,7 +616,7 @@ const AskRates = struct {
             return;
         }
         var buf: [256]u8 = undefined;
-        const u = currency.url(&buf, a.amount, a.from[0..3], a.to[0..3]);
+        const u = currency.url(&buf, a.host, a.amount, a.from[0..3], a.to[0..3]);
         if (u.len == 0) {
             l.app.gpa.destroy(a);
             return l.s.ratesFailed(a.amount, a.from[0..3], a.to[0..3]);
@@ -628,13 +630,17 @@ const AskRates = struct {
 
     fn done(a: *AskRates, r: nanoui.http.Response) void {
         const l = a.live;
-        defer l.app.gpa.destroy(a);
-        defer if (l.window) |w| w.redraw();
         const currency = @import("currency.zig");
         var ans: currency.Answer = .{};
-        if (r.status != 200 or !currency.decode(r.body, .{ .amount = a.amount, .from = a.from, .to = a.to }, &ans)) {
-            return l.s.ratesFailed(a.amount, a.from[0..3], a.to[0..3]);
+        const ok = r.status == 200 and currency.decode(r.body, .{ .amount = a.amount, .from = a.from, .to = a.to }, &ans);
+        // A failed host: ask the next before saying the rates are away.
+        if (!ok and a.host + 1 < currency.hosts.len) {
+            a.host += 1;
+            return a.send();
         }
+        defer l.app.gpa.destroy(a);
+        defer if (l.window) |w| w.redraw();
+        if (!ok) return l.s.ratesFailed(a.amount, a.from[0..3], a.to[0..3]);
         l.s.ratesAnswered(a.amount, a.from[0..3], a.to[0..3], ans);
     }
 };
