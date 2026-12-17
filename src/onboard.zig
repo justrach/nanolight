@@ -1,7 +1,7 @@
 //! The first run, inside the panel itself: no tour, no permissions (Carbon's
-//! hot keys need none). Three steps, each one thing to do:
+//! hot keys need none). Three steps:
 //!   1. the shortcut: ⌘Space by default, and who else holds it, by name,
-//!      with the one thing that frees it;
+//!      with the one thing that frees it; on first run, an update choice;
 //!   2. press it for real: the panel closes, and comes back on the second
 //!      press — nothing advances on a button;
 //!   3. a first search to run, where Nanolight lives (the menu bar), and
@@ -50,6 +50,7 @@ const examples = [_]Example{
 
 pub const Onboard = struct {
     active: bool = false,
+    ask_updates: bool = false,
     step: Step = .key,
     choice: Choice = .cmd_space,
     hooks: ?Hooks = null,
@@ -94,7 +95,7 @@ pub const Onboard = struct {
     pub fn height(o: *const Onboard) f32 {
         const c = o.clash();
         return switch (o.step) {
-            .key => 330 + @as(f32, if (c.clear()) 0 else 30),
+            .key => @as(f32, if (o.ask_updates) 402 else 330) + @as(f32, if (c.clear()) 0 else 30),
             .try_it => 318,
             .done => if (o.hooks != null and o.hooks.?.login != null) 396 else 350,
         };
@@ -111,7 +112,7 @@ pub const Onboard = struct {
         const f = motions.enter(c, motions.step_in, motions.step_from);
         const page = ui.div(c).column().wFull().grow().motion(f);
         switch (o.step) {
-            .key => o.keyStep(c, p, enter),
+            .key => o.keyStep(c, s, p, enter),
             .try_it => o.tryStep(c, p),
             .done => o.doneStep(c, s, p, enter),
         }
@@ -119,7 +120,7 @@ pub const Onboard = struct {
         o.footer(c, p);
     }
 
-    fn keyStep(o: *Onboard, c: *ui.Context, p: Palette, enter: bool) void {
+    fn keyStep(o: *Onboard, c: *ui.Context, s: *panel.Nanolight, p: Palette, enter: bool) void {
         if (c.input.key == .left) o.choice = o.choice.step(-1);
         if (c.input.key == .right) o.choice = o.choice.step(1);
         if (enter) return o.next(c, .try_it);
@@ -155,9 +156,26 @@ pub const Onboard = struct {
         }
         o.status(c, p);
         const sure = ui.div(c).row().gap(6).itemsCenter().pt(2);
-        defer sure.end();
         ui.icon(c, "lock.open", .{ .size = 11, .color = p.sub.alpha(0.7) });
         ui.text(c, "No permissions to grant: the shortcut works as it is.", .{ .size = 12, .color = p.sub.alpha(0.7) });
+        sure.end();
+        if (o.ask_updates) updatePrompt(c, s, p);
+    }
+
+    fn updatePrompt(c: *ui.Context, s: *panel.Nanolight, p: Palette) void {
+        if (c.shortcut(.{ .key = ' ' }) and !c.input.repeat) s.setAutoUpdates(!s.auto_updates);
+        ui.div(c).wFull().h(1).bg(p.hair).end();
+        const prompt = ui.div(c).column().wFull().gap(4);
+        defer prompt.end();
+        const row = ui.div(c).row().wFull().gap(8).itemsCenter();
+        ui.text(c, "Update Nanolight automatically?", .{ .size = 13.5, .weight = .semibold, .color = p.text });
+        ui.spacer(c);
+        font.kbd(c, "Space");
+        ui.text(c, "to toggle", .{ .size = 12, .color = p.sub });
+        var selected: usize = @intFromBool(s.auto_updates);
+        if (ui.segmented(c, &.{ "Off", "On" }, &selected)) s.setAutoUpdates(selected == 1);
+        row.end();
+        ui.text(c, "Updates download and install in the background while you’re away. Change this in Settings.", .{ .size = 12.5, .color = p.sub });
     }
 
     /// Who else answers the keys, by name, and the one thing that frees them.
@@ -310,7 +328,7 @@ pub const Onboard = struct {
         ui.div(c).wFull().h(1).bg(p.hair).end();
         const bar = ui.div(c).row().wFull().h(38).px(16).gap(8).itemsCenter();
         defer bar.end();
-        const n: usize = @intFromEnum(o.step);
+        const n: usize = @backingInt(o.step);
         // The step's dot widens as its step comes in (motions.dots).
         for (0..3) |i| {
             const t = motions.amount(c, c.print("dot-{d}", .{i}), i == n, motions.dots);

@@ -109,7 +109,7 @@ fn terms(_: *anyopaque) void {
 
 fn version(ctx: *anyopaque) []const u8 {
     const u = l(ctx).updater orelse return "0.1.0";
-    return if (u.current.len > 0) u.current else "0.1.0";
+    return if (u.engine.current.len > 0) u.engine.current else "0.1.0";
 }
 
 fn ready(ctx: *anyopaque) ?[]const u8 {

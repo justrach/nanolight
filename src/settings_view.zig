@@ -19,7 +19,7 @@ const Choice = shortcut.Choice;
 const Palette = panel.Palette;
 const mac = @import("builtin").os.tag == .macos;
 
-const RowKind = enum { choice, suggest, files, browser, browse, claude, login, menu_bar, sync, terms, updates, welcome, quit, theme };
+const RowKind = enum { choice, suggest, files, browser, browse, claude, login, menu_bar, sync, terms, auto_updates, updates, welcome, quit, theme };
 const Theme = @import("palette.zig").Theme;
 
 /// As tall as its sections, never past the window. Tighter Mac spacing
@@ -153,7 +153,7 @@ pub const Settings = struct {
     }
 
     fn body(s: *Settings, c: *ui.Context, n: *panel.Nanolight, p: Palette, rows: []const RowKind) void {
-        const col = ui.div(c).column().wFull().px(20).pt(2).pb(6).gap(if (mac) 4 else 10).grow();
+        const col = ui.div(c).column().wFull().px(20).pt(2).pb(6).gap(if (mac) 3 else 6).grow();
         defer col.end();
         label(c, p, "Open Nanolight with");
         s.choices(c, n, p);
@@ -178,7 +178,6 @@ pub const Settings = struct {
         if (mac) s.switchRow(c, n, p, rows, .menu_bar, "Show in Menu Bar");
         label(c, p, if (@import("builtin").os.tag == .macos) "Sync Across Macs" else "Sync Across Computers");
         s.sync(c, n, p, rows);
-        label(c, p, "Updates");
         s.updates(c, n, p, rows);
         s.button(c, n, p, rows, .welcome, "Show Welcome Again");
         s.button(c, n, p, rows, .quit, "Quit Nanolight");
@@ -258,6 +257,7 @@ pub const Settings = struct {
             .claude => s.claude,
             .login => s.login,
             .menu_bar => s.menu_bar,
+            .auto_updates => n.auto_updates,
             else => false,
         });
     }
@@ -316,6 +316,7 @@ pub const Settings = struct {
                 const next = !s.menu_bar;
                 s.menu_bar = if (h) |host| host.menu_bar(host.ctx, next) else next;
             },
+            .auto_updates => n.setAutoUpdates(!n.auto_updates),
             else => {},
         }
     }
@@ -350,7 +351,12 @@ pub const Settings = struct {
     }
 
     fn updates(s: *Settings, c: *ui.Context, n: *panel.Nanolight, p: Palette, rows: []const RowKind) void {
+        const heading = ui.div(c).row().wFull().itemsCenter();
+        label(c, p, "Updates");
+        ui.spacer(c);
         ui.textf(c, .{ .size = 12.5, .color = p.sub }, "Nanolight {s}", .{s.version});
+        heading.end();
+        s.switchRow(c, n, p, rows, .auto_updates, "Automatic Updates");
         const text = if (s.ready) |v| c.print("Restart to Update to {s}", .{v}) else "Check for Updates";
         s.button(c, n, p, rows, .updates, text);
     }
@@ -434,7 +440,7 @@ pub const Settings = struct {
         switch (kind) {
             // ←/→ step through the four; Return records one's own.
             .choice => if (mac) s.record(n, !s.recording) else s.nudge(n, rowList(s.account), 1),
-            .suggest, .files, .browser, .claude, .login, .menu_bar => s.flip(n, kind),
+            .suggest, .files, .browser, .claude, .login, .menu_bar, .auto_updates => s.flip(n, kind),
             .browse => if (s.browse_installed) s.flip(n, .browse) else if (h) |host| if (host.install_browse) |f| f(host.ctx),
             .sync => if (h) |host| switch (s.account) {
                 .signed_out => host.sign_in(host.ctx),
@@ -467,8 +473,8 @@ pub fn loadClaude(kv: nanoui.kv.Store, gpa: std.mem.Allocator) bool {
 
 fn rowList(state: account.State) []const RowKind {
     return switch (state) {
-        .signed_out, .starting => if (mac) &.{ .choice, .suggest, .files, .browser, .browse, .claude, .login, .menu_bar, .sync, .terms, .updates, .welcome, .quit, .theme } else &.{ .choice, .suggest, .claude, .login, .sync, .terms, .updates, .welcome, .quit, .theme },
-        .waiting, .signed_in => if (mac) &.{ .choice, .suggest, .files, .browser, .browse, .claude, .login, .menu_bar, .sync, .updates, .welcome, .quit, .theme } else &.{ .choice, .suggest, .claude, .login, .sync, .updates, .welcome, .quit, .theme },
+        .signed_out, .starting => if (mac) &.{ .choice, .suggest, .files, .browser, .browse, .claude, .login, .menu_bar, .sync, .terms, .auto_updates, .updates, .welcome, .quit, .theme } else &.{ .choice, .suggest, .claude, .login, .sync, .terms, .auto_updates, .updates, .welcome, .quit, .theme },
+        .waiting, .signed_in => if (mac) &.{ .choice, .suggest, .files, .browser, .browse, .claude, .login, .menu_bar, .sync, .auto_updates, .updates, .welcome, .quit, .theme } else &.{ .choice, .suggest, .claude, .login, .sync, .auto_updates, .updates, .welcome, .quit, .theme },
     };
 }
 

@@ -50,12 +50,10 @@ const Run = struct {
             6 => t.textOps(&.{.{ .command = .delete_backward }}),
             7, 8 => _ = t.shortcut(.{ .key = ui.Shortcut.down }),
             9 => _ = t.shortcut(.{ .key = ui.Shortcut.up }),
-            10 => {
-                t.scroll(view.width / 2, 200, -40);
-                r.looked = true;
-            },
-            11 => {
-                t.scroll(view.width / 2, 200, 17);
+            10, 11 => {
+                // Aim at the first row. At y=200 a short calculator panel
+                // puts the gear under the pointer, starting its hover fade.
+                t.scroll(view.width / 2, view.header_h + 40, if (op == 10) -40 else 17);
                 r.looked = true;
             },
             12 => r.say(&.{ "aa one", "aa two", "aa three", "aa four" }),
@@ -105,11 +103,11 @@ const Run = struct {
     fn check(r: *Run) !void {
         const s = &r.s;
         try std.testing.expectEqual(s.height(), s.last_h);
-        try std.testing.expectEqual(view.rows_height, s.last_h);
+        try expect(s.last_h <= view.rows_height);
         try expect(!r.t.ctx.animating);
         if (s.res.n > 0) try expect(s.sel < s.res.n);
         const top: f32 = view.header_h + 1;
-        const fold = view.rows_height - view.footer_h - 1;
+        const fold = s.last_h - view.footer_h - 1;
         for (r.t.ctx.nodes.items) |n| if (n.content == .text) {
             // In the header, in the footer, or wholly in the list.
             const b = n.rect.y + n.rect.h;

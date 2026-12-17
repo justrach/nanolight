@@ -33,6 +33,7 @@ const browse = @import("browse.zig");
 const browse_install = @import("browse_install.zig");
 const Settings = @import("settings.zig").Settings;
 const font = @import("font.zig");
+const updates = @import("updates.zig");
 const suggest_key = "nanolight.suggest";
 /// "1": Return opens searches in the browser (issue #10).
 const searches_out_key = "nanolight.searches_out";
@@ -80,7 +81,7 @@ pub const Live = struct {
     network: if (mac) @import("network_quality_live.zig").Runner else void = if (mac) .{} else {},
     /// Updates from GitHub's releases (a signed build only), and the menu
     /// bar icon whose menu offers one once it's ready.
-    updater: ?*nanoui.Updater = null,
+    updater: ?*updates.Updates = null,
     tray: ?*nanoui.Tray = null,
     update_label: [64]u8 = undefined,
     /// Signed in to Codegraff, settings synced between Macs (account.zig).
@@ -104,7 +105,7 @@ pub const Live = struct {
     fn host(l: *Live) view.Host {
         const bind = @import("settings_bind.zig");
         bind.box.ctx = l;
-        return .{ .ctx = l, .open = open, .hide = hide, .resize = resize, .suggest = ask, .rates = askRates, .files = if (mac) @import("files_live.zig").askFiles else null, .preview = if (mac) showPage else null, .install_browse = if (mac) installBrowseHook else null, .settings = &bind.box, .system = systemCommand, .speed_test = if (mac) speedTest else null };
+        return .{ .ctx = l, .open = open, .hide = hide, .resize = resize, .suggest = ask, .rates = askRates, .files = if (mac) @import("files_live.zig").askFiles else null, .preview = if (mac) showPage else null, .install_browse = if (mac) installBrowseHook else null, .settings = &bind.box, .auto_updates = autoUpdates, .system = systemCommand, .speed_test = if (mac) speedTest else null };
     }
 
     fn speedTest(ctx: *anyopaque, start: bool) void {
@@ -258,7 +259,6 @@ pub const Live = struct {
         }.f);
     }
 
-
     /// A search's page in the panel, or (null) not.
     fn showPage(ctx: *anyopaque, url: ?[]const u8) void {
         const l: *Live = @ptrCast(@alignCast(ctx));
@@ -408,9 +408,20 @@ pub const Live = struct {
         } else u.checkNow();
     }
 
+    fn autoUpdates(ctx: *anyopaque, on: bool) void {
+        const l: *Live = @ptrCast(@alignCast(ctx));
+        const u = l.updater orelse return;
+        if (on) {
+            u.unpause();
+            if (u.ready() == null) u.checkNow();
+        } else u.pause();
+    }
+
     fn updated(ctx: *anyopaque) void {
         const l: *Live = @ptrCast(@alignCast(ctx));
+        if (!l.s.auto_updates) if (l.updater) |u| u.pause();
         menu(l);
+        if (l.window) |w| if (w.isVisible()) w.redraw();
         if (!mac) @import("update_pc.zig").away(l);
     }
 
@@ -544,6 +555,12 @@ pub const Live = struct {
 
     fn done(ctx: *anyopaque) void {
         const l: *Live = @ptrCast(@alignCast(ctx));
+        // Skipping the welcome is not consent. Save that before marking
+        // this installation as returning, or it would opt in next launch.
+        if (l.o.ask_updates) {
+            updates.save(l.kv, l.s.auto_updates) catch return;
+            l.o.ask_updates = false;
+        }
         shortcut.setOnboarded(l.kv);
     }
 
@@ -748,7 +765,11 @@ pub fn main(init: std.process.Init) !void {
     live.preview.watch(.{ .ctx = &live, .func = Live.pageKey });
     o.hooks = live.hooks();
     // The first run: the welcome, in the panel.
-    if (!shortcut.onboarded(kv)) o.start(live.choice);
+    const returning = shortcut.onboarded(kv);
+    const automatic = updates.load(kv, init.gpa, returning);
+    s.auto_updates = automatic orelse false;
+    o.ask_updates = automatic == null;
+    if (!returning) o.start(live.choice);
     if (mac) live.tray = try app.newTray(.{ .symbol = s.theme.glyph(), .tooltip = "Nanolight" });
     // The menu bar icon, unless Settings took it away.
     if (kv.get(init.gpa, menu_bar_key) catch null) |v| {
@@ -765,12 +786,15 @@ pub fn main(init: std.process.Init) !void {
         .changed = .{ .ctx = &live, .func = Live.updated },
     }) catch null;
     defer if (updater) |u| u.deinit();
+    var controller: updates.Updates = undefined;
     if (updater) |u| if (u.phase.load(.acquire) != .off) {
-        live.updater = u;
-        // A launcher almost never quits, so installing at quit would mean
-        // never: it restarts into an update once the panel has been away
-        // 10 s, unseen, and comes back as it was (update_pc.zig off the Mac).
+        controller = .{ .engine = u };
+        live.updater = &controller;
+        // Register before pausing: nanoui ignores this call while off.
+        // Its hook restarts only a ready update, never one held for a
+        // manual restart. update_pc.zig handles this off the Mac.
         u.autoRestart(app, .{ .idle_ms = 10 * 1000 });
+        if (!s.auto_updates) controller.pause();
     };
     // Signed in before: synced now. Signing in is from the menu.
     live.acct = .{ .gpa = init.gpa, .kv = kv, .hooks = live.accountHooks() };
@@ -782,9 +806,9 @@ pub fn main(init: std.process.Init) !void {
     const old = kv.get(init.gpa, updated_key) catch null;
     defer if (old) |v| init.gpa.free(v);
     if (old != null) kv.remove(updated_key);
-    const restarted = if (live.updater) |u| u.updatedFrom() != null else false;
+    const restarted = if (live.updater) |u| u.engine.updatedFrom() != null else false;
     if (restarted or old != null) {
-        const now = if (live.updater) |u| u.current else old.?;
+        const now = if (live.updater) |u| u.engine.current else old.?;
         s.note = std.fmt.bufPrint(&note_buf, "Updated to {s}", .{now}) catch "Updated";
     } else Live.toggle(&live);
     try app.run();

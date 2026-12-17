@@ -14,7 +14,7 @@ var waits: u32 = 0;
 
 /// The panel went away, or an update became ready: ask again in 10 s.
 pub fn away(l: *main.Live) void {
-    if (builtin.os.tag == .macos) return;
+    if (builtin.os.tag == .macos or !l.s.auto_updates) return;
     const u = l.updater orelse return;
     if (u.ready() == null) return;
     waits += 1;
@@ -27,6 +27,7 @@ pub fn away(l: *main.Live) void {
 }
 
 fn check(l: *main.Live) void {
+    if (!l.s.auto_updates) return;
     const u = l.updater orelse return;
     const v = u.ready() orelse return;
     // In use: going away asks again.

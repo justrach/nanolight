@@ -44,6 +44,8 @@ pub const Host = struct {
     install_browse: ?*const fn (ctx: *anyopaque) void = null,
     /// Settings callbacks; without them, changes are not persisted.
     settings: ?*const SettingsHost = null,
+    /// The welcome and Settings share the local update preference.
+    auto_updates: ?*const fn (ctx: *anyopaque, on: bool) void = null,
     /// Does a command of the computer's own (system_actions.zig).
     system: ?*const fn (ctx: *anyopaque, id: system.Id) void = null,
     /// Starts or cancels the explicitly requested macOS network test.
@@ -67,13 +69,38 @@ pub const footer_h = 38;
 const list_pad = 6;
 /// The room a window leaves round the panel for its shadow (`Nanolight.margin`).
 pub const shadow_margin: f32 = 40;
-/// One height while typing. Seven whole rows under four heads, or eight
-/// under two. A longer list shows the whole rows that fit (row_window.zig).
-pub const rows_height: f32 = header_h + footer_h + 2 + list_h;
-const list_h: f32 = list_pad * 2 + 7 * row_h + 4 * section_h;
+/// Results grow down from the field up to seven rows under four heads,
+/// or eight under two. Beyond that, scroll without resizing the panel.
+const max_room: f32 = 7 * row_h + 4 * section_h;
+pub const rows_height: f32 = header_h + footer_h + 2 + 2 * list_pad + max_room;
 /// The search page and the window behind Settings (672 points on the Mac)
 /// keep their own height independent of the results list.
 pub const max_height: f32 = 674;
+
+/// A section head travels with its first row. Use the same measurements
+/// for the footer's position and for deciding which whole rows fit.
+const ListLayout = struct {
+    heights: [results.max_rows]f32 = undefined,
+    room: f32 = 0,
+
+    fn measure(res: *const results.Results) ListLayout {
+        var layout: ListLayout = .{};
+        for (res.slice(), 0..) |r, i| {
+            const row: f32 = if (r.kind == .calc or r.kind == .currency) calc_h else row_h;
+            const head: f32 = if (res.section(i) != null) section_h else 0;
+            layout.heights[i] = row + head;
+            layout.room += layout.heights[i];
+        }
+        layout.room = @min(layout.room, max_room);
+        return layout;
+    }
+
+    fn panelHeight(layout: *const ListLayout) f32 {
+        // With no suggestions only the footer's divider remains.
+        if (layout.room == 0) return header_h + footer_h + 1;
+        return header_h + footer_h + 2 + 2 * list_pad + layout.room;
+    }
+};
 
 /// Where a search's page goes in a panel `h` tall: from `y` down from its
 /// top, `h` tall, between the header and the footer, the panel's width.
@@ -131,6 +158,7 @@ pub const Nanolight = struct {
     /// Local file search is opt-in on this Mac.
     files_on: bool = false,
     found: files.List = .{},
+    auto_updates: bool = false,
     /// Google's completions: whether to ask, those listed, the answers.
     suggest_on: bool = true,
     web: suggest.List = .{},
@@ -215,7 +243,7 @@ pub const Nanolight = struct {
         if (s.confirm.id != null) return system_view.height;
         if (s.speed_status != .idle) return @import("network_quality_view.zig").height;
         if (s.previewing) return max_height;
-        return rows_height;
+        return ListLayout.measure(&s.res).panelHeight();
     }
 
     /// The window's view: the panel, `margin` in from the window's edges.
@@ -276,8 +304,10 @@ pub const Nanolight = struct {
         // Typing takes the page away: the rows are for the new words.
         if (s.previewing and std.hash.Wyhash.hash(0, s.query.text()) != s.preview_q) s.back();
         if (submitted) s.activate(c);
-        const target_h = if (submitted and s.speed_status != .idle) rows_height else s.height();
-        const h = s.follow(target_h);
+        // A command opened by Return takes over next frame. Size this one
+        // to the rows still being drawn, or the page replacing them now.
+        const layout = ListLayout.measure(&s.res);
+        const h = s.follow(if (s.previewing) max_height else layout.panelHeight());
         {
             const body = ui.div(c).column().wFull().h(h - header_h).clip();
             defer body.end();
@@ -289,7 +319,7 @@ pub const Nanolight = struct {
                 ui.text(c, "Searching Google…", .{ .size = 13, .color = p.sub.alpha(0.8) });
             } else if (s.res.n > 0) {
                 ui.div(c).wFull().h(1).bg(p.hair).end();
-                s.list(c, p);
+                s.list(c, p, &layout);
             }
             ui.spacer(c);
             s.footer(c, p);
@@ -534,22 +564,17 @@ pub const Nanolight = struct {
         s.fill();
     }
 
-    fn list(s: *Nanolight, c: *ui.Context, p: Palette) void {
-        const box = ui.div(c).column().wFull().h(list_h).p(list_pad);
+    fn list(s: *Nanolight, c: *ui.Context, p: Palette, layout: *const ListLayout) void {
+        const room = layout.room;
+        const box = ui.div(c).column().wFull().h(room + 2 * list_pad).p(list_pad);
         defer box.end();
         const rows = s.res.slice();
-        var heights: [results.max_rows]f32 = undefined;
-        for (rows, 0..) |r, i| {
-            const rh: f32 = if (r.kind == .calc or r.kind == .currency) calc_h else row_h;
-            const head: f32 = if (s.res.section(i) != null) section_h else 0;
-            heights[i] = rh + head;
-        }
-        const room = list_h - list_pad * 2;
+        const heights = layout.heights[0..rows.len];
         // Nothing scrolls here, so the wheel comes to the view.
         c.wants_wheel = true;
-        s.in_view.update(heights[0..rows.len], s.sel, s.list_gen, room, c.input.scroll.y, c.input.precise);
+        s.in_view.update(heights, s.sel, s.list_gen, room, c.input.scroll.y, c.input.precise);
         const first = s.in_view.first;
-        const after = row_window.end(heights[0..rows.len], first, room);
+        const after = row_window.end(heights, first, room);
         for (rows[first..after], first..) |r, i| {
             if (s.res.section(i)) |name| {
                 const head = ui.div(c).row().wFull().h(section_h).px(12).itemsCenter();
@@ -889,6 +914,13 @@ pub const Nanolight = struct {
         s.previewing = true;
         s.preview_q = std.hash.Wyhash.hash(0, s.query.text());
         show(h.ctx, u);
+    }
+
+    pub fn setAutoUpdates(s: *Nanolight, on: bool) void {
+        if (s.kv) |kv| @import("updates.zig").save(kv, on) catch return;
+        if (s.auto_updates == on) return;
+        s.auto_updates = on;
+        if (s.host) |host| if (host.auto_updates) |change| change(host.ctx, on);
     }
 
     pub fn openSettings(s: *Nanolight) void {

@@ -54,7 +54,9 @@ brew tap justrach/nanolight https://github.com/justrach/nanolight && brew instal
 
 This repository is the tap; the cask installs the signed `.dmg` from [Releases](https://github.com/justrach/nanolight/releases/latest), and Nanolight updates itself after that. Use the full `justrach/nanolight/nanolight` name: Homebrew 7 only loads a cask from a third-party tap once you name it (or `brew trust` the tap), so a bare `brew install --cask nanolight` is refused. The cask is [`Casks/nanolight.rb`](Casks/nanolight.rb); after a release, `sh macos/update-cask.sh vX.Y.Z` refreshes it.
 
-On first run a short welcome picks the key that opens it and says who else holds it. On the Mac that's ⌘Space, ⌥Space, ⌃Space or ⌥⌘Space (any other, such as ⌥X, can be recorded later in Settings; Spotlight gives up ⌘Space in System Settings → Keyboard → Keyboard Shortcuts → Spotlight); on a PC, Alt Space, Ctrl Alt Space, Ctrl Space or Ctrl Shift Space. Releases update themselves from this repository's releases, restarting into the new version while the panel is away.
+On first run a short welcome picks the key that opens it and says who else holds it. On the Mac that's ⌘Space, ⌥Space, ⌃Space or ⌥⌘Space (any other, such as ⌥X, can be recorded later in Settings; Spotlight gives up ⌘Space in System Settings → Keyboard → Keyboard Shortcuts → Spotlight); on a PC, Alt Space, Ctrl Alt Space, Ctrl Space or Ctrl Shift Space. The welcome also asks whether to update Nanolight automatically. New installs stay in manual mode unless you opt in. Existing users keep automatic updates on unless they turn them off.
+
+Change **Settings → Updates → Automatic Updates** on each computer. When enabled, Nanolight checks GitHub releases in the background and restarts into the verified update while the panel is away. When disabled, use **Check for Updates** and then **Restart to Update** to install a new version yourself.
 
 ## Build
 

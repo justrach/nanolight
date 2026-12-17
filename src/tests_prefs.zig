@@ -199,11 +199,12 @@ fn fullList(t: *ui.Tester, s: *view.Nanolight) void {
     t.frame();
 }
 
-test "the panel keeps one height, and a long list shows whole rows" {
+test "the panel fits suggestions and answers, and a long list scrolls by whole rows" {
     const gpa = std.testing.allocator;
     var ix: Index = .init(gpa);
     defer ix.deinit();
     try tenApps(&ix);
+    ix.starters = &.{ "Safari", "Mail", "Maps", "Music", "Notes", "Numbers" };
     var web: tests.Web = .{};
     var s: view.Nanolight = .{ .index = &ix };
     defer s.query.deinit();
@@ -216,10 +217,14 @@ test "the panel keeps one height, and a long list shows whole rows" {
     try t.init(gpa, .init(&s, view.Nanolight.view), .{ .width = view.width, .height = view.max_height, .theme = font.themed(.light) });
     defer t.deinit();
     t.settle(1);
-    try std.testing.expectEqual(view.rows_height, s.last_h);
+    // Six suggestions and one heading; then just the calculator card.
+    try std.testing.expectEqual(@as(f32, 374), s.last_h);
+    const field_y = t.findText(placeholder).?.y;
     tests.press(&t, &.{.{ .insert = "2+2" }});
-    try std.testing.expectEqual(view.rows_height, s.last_h);
+    try std.testing.expectEqual(@as(f32, 226), s.last_h);
     tests.press(&t, &.{ .{ .command = .select_all }, .{ .command = .delete_backward } });
+    try std.testing.expectEqual(@as(f32, 374), s.last_h);
+    try std.testing.expectEqual(field_y, t.findText(placeholder).?.y);
     fullList(&t, &s);
     try std.testing.expectEqual(view.rows_height, s.last_h);
     const last = "Search X for “a”";

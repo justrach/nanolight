@@ -186,7 +186,7 @@ echo "== $to, first launch"
 install "$to"
 pid=$(launch "$releases/$to")
 see_panels 1 "the welcome is on screen"
-# Past the first update check (20 s), which finds nothing newer.
+# Stay on the welcome past the first scheduled update check (20 s).
 sleep 25
 shot first-launch
 [ "$(running)" = "$pid" ] || die "$to died within 25 s of its first launch"
@@ -286,6 +286,8 @@ Server(("127.0.0.1", int(sys.argv[1])), Files).serve_forever()
 
 offer() { # dir: the older copy reads that feed, and fetches what it offers
     install "$from"
+    # A clean installation no longer checks until the user opts in.
+    defaults write "$domain" nanolight.auto_updates -string 1
     serve "$1"
     pid=$(launch "http://127.0.0.1:$port")
     n=0
@@ -422,6 +424,9 @@ ok "$to answers its hotkey"
 # minutes with no input), and comes back as it was.
 echo "== $from updates itself to $to, left open"
 install "$from"
+# Opt in without dismissing the welcome. The hidden-panel case above
+# separately checks the default for a returning user with no preference.
+defaults write "$domain" nanolight.auto_updates -string 1
 old=$(launch "$releases/$to")
 see_panels 1 "the welcome is on screen"
 swapped "$old" 480
