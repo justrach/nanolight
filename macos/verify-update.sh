@@ -1,9 +1,10 @@
 #!/bin/sh
 # What macos/verify-release.sh can't check headless, on a CI runner: the
 # release used as a person uses it, from a clean Mac (the welcome; the hotkey,
-# a search, opening an app and a System Settings pane), the release before
-# it updating itself to this one and coming back, and a feed that lies being
-# refused.
+# a search, opening an app and a System Settings pane; from 0.2.17, answers
+# copied and carried on, and the sound muted and turned up from the panel),
+# the release before it updating itself to this one and coming back, and a
+# feed that lies being refused.
 #
 #   sh macos/verify-update.sh v0.2.6 v0.2.7
 #
@@ -81,6 +82,7 @@ die() {
     exit 1
 }
 ok() { echo "ok    $*"; }
+skip() { echo "skip  $*"; }
 shot() { screencapture -x "$shots/$(sw_vers -productVersion)-$1.png" 2>/dev/null || true; }
 
 running() { pgrep -f "^$bin" 2>/dev/null | head -1 || true; }
@@ -180,6 +182,38 @@ opened() { # the app a search's Return should have opened
     ok "Return opened $1"
 }
 
+# Escape clears the words, and with none hides the panel (view.zig).
+esc() { keys 'key code 53'; }
+
+# Return on an answer copies it, as shown but ungrouped and without its unit,
+# and leaves the panel up (view.zig, carry.zig). A sentinel goes on the
+# clipboard first, so one left there from before can't pass.
+answer() { # what to type, what Return copies, its screenshot
+    esc
+    keys "keystroke \"$1\""
+    sleep 1
+    shot "$3"
+    printf nanolight-sentinel | pbcopy
+    [ "$(pbpaste)" = nanolight-sentinel ] || die "the clipboard won't take a sentinel"
+    ret
+    n=0
+    until [ "$(pbpaste)" = "$2" ]; do
+        n=$((n + 1))
+        [ "$n" -le 40 ] || die "\"$1\": Return copied \"$(pbpaste)\", not $2"
+        sleep 0.25
+    done
+    ok "\"$1\": Return copied $2"
+}
+
+# The Mac's sound as AppleScript has it: "missing value" with no output device.
+volume() { osascript -e 'output volume of (get volume settings)' 2>/dev/null || true; }
+muted() { osascript -e 'output muted of (get volume settings)' 2>/dev/null || true; }
+sound() { osascript -e "set volume $1" >/dev/null 2>&1 || true; }
+louder() { # than this
+    v=$(volume)
+    case $v in '' | *[!0-9]*) false ;; *) [ "$v" -gt "$1" ] ;; esac
+}
+
 # ----- a clean Mac's first launch -----
 
 echo "== $to, first launch"
@@ -254,6 +288,76 @@ done
 shot used-pane
 ok "System Settings opened at \"$(pane_title)\""
 pkill -x "System Settings" || true
+
+# Answers on the card, and the computer's own commands, came in 0.2.17. None
+# opens an app, so none teaches the ranking anything.
+if at_least "$to" 0.2.17; then
+    hotkey
+    see_panels 1 "the hotkey shows it for answers"
+    sleep 0.5
+    answer "5 km to miles" 3.107 used-convert
+    see_panels 1 "the answer stays on screen after Return"
+    answer "200 - 10%" 180 used-percent
+    # Taken by Return, 180 is the last answer: "* 2" goes on from it.
+    answer "* 2" 360 used-carry
+
+    # Muted and turned up for real. Never Sleep, Sleep Displays or the screen
+    # saver: they'd take this Mac away. "mute" lists Digital Color Meter first
+    # (Meter, a letter off), so Mute's own "sound off" asks for it.
+    was_volume=$(volume)
+    was_muted=$(muted)
+    sound 'with output muted'
+    could_mute=$(muted)
+    sound 'output volume 50'
+    sound 'without output muted'
+    level=$(volume)
+    unmuted=$(muted)
+    esc
+    keys 'keystroke "sound off"'
+    sleep 1
+    shot used-system
+    # Set and read back before the app is asked, or nothing it does can show.
+    case "$could_mute/$unmuted/$level" in
+    true/false/4[5-9] | true/false/5[0-5])
+        ret
+        n=0
+        until [ "$(muted)" = true ]; do
+            n=$((n + 1))
+            [ "$n" -le 40 ] || die "Return on \"sound off\" left the output unmuted (used-system has the rows)"
+            sleep 0.25
+        done
+        ok "Mute / Unmute muted the output"
+        see_panels 0 "the panel goes as it runs"
+        hotkey
+        see_panels 1 "the hotkey shows it again"
+        sleep 0.5
+        esc
+        keys 'keystroke "volume up"'
+        sleep 1
+        shot used-volume
+        ret
+        n=0
+        until louder "$level" && [ "$(muted)" = false ]; do
+            n=$((n + 1))
+            [ "$n" -le 40 ] || die "Volume Up left the output at $(volume), muted $(muted), from $level and muted"
+            sleep 0.25
+        done
+        ok "Volume Up took the output from $level to $(volume), and unmuted it"
+        sleep 1
+        [ "$("$panels")" = 1 ] || die "the panel went after Volume Up"
+        ok "the panel stays for another step"
+        ;;
+    *) skip "no output device here to set (volume \"$level\", muted \"$unmuted\"): Mute and Volume Up not run" ;;
+    esac
+    # The sound as it was.
+    case $was_volume in '' | *[!0-9]*) ;; *) sound "output volume $was_volume" ;; esac
+    case $was_muted in true) sound 'with output muted' ;; false) sound 'without output muted' ;; esac
+    esc
+    esc
+    see_panels 0 "Escape clears the words, then hides the panel"
+else
+    skip "$to has no answers or system commands to try: they came in 0.2.17"
+fi
 [ "$(running)" = "$pid" ] || die "$to died while being used"
 ok "$to is still up"
 
