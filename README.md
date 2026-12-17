@@ -23,6 +23,10 @@ Apps, math, Google, Grok, X and Raycast extensions: one keystroke away. Native Z
 - **Raycast script commands** ([raycast/script-commands](https://github.com/raycast/script-commands), MIT): any script with `@raycast.*` comments, dropped in the Script Commands folder, is a row. Nanolight runs it itself, no Node needed: its arguments as a form, its output as it prints (`fullOutput`), its last line (`compact`), or nothing (`silent`).
 - **Settings in the panel**: ⌘, (Ctrl+, on a PC), the gear in the footer, or type "settings".
 - **⌘1–⌘9** run a row at once; ↑ ↓ and ⌃N ⌃P move.
+- **Actions**: press ⌘K (Ctrl+K on PC) or click Actions for the selected result. Use ↑ ↓ and Return, or click an action. Esc goes back without clearing the search. Copy a path or URL, reveal a file, or open a new Chrome window on Mac.
+- **Favorites and aliases**: in Actions, pin up to six apps, files, websites, quicklinks or commands above Suggestions. Choose **Set Alias…** to put an app first for an exact keyword, like `gc`. Clear the alias to remove it.
+- **Quicklinks**: `gh nanoui` searches GitHub, `yt jazz` searches YouTube. In Actions choose **Create Quicklink…** and enter a keyword, name and web address, like `https://example.org/search?q={query}`. Omit `{query}` for a fixed destination. Tab moves between fields; Return saves. **Manage Favorites & Shortcuts…** lists your saved choices. These stay on this device. Recognized quicklink searches aren't sent to Google Suggestions.
+- **Move the launcher** (Mac): drag the search icon or the footer. Nanolight remembers the spot on this Mac, even after quitting. Double-click either to reset the position.
 - On the Mac it lives in the menu bar: no Dock icon, and nothing drawn while it's idle. **Show in Menu Bar** in Settings hides the icon; Settings stays a ⌘, away in the panel.
 
 ## Sync across computers (optional)

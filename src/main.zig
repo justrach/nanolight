@@ -105,7 +105,7 @@ pub const Live = struct {
     fn host(l: *Live) view.Host {
         const bind = @import("settings_bind.zig");
         bind.box.ctx = l;
-        return .{ .ctx = l, .open = open, .hide = hide, .resize = resize, .suggest = ask, .rates = askRates, .files = if (mac) @import("files_live.zig").askFiles else null, .preview = if (mac) showPage else null, .install_browse = if (mac) installBrowseHook else null, .settings = &bind.box, .auto_updates = autoUpdates, .system = systemCommand, .speed_test = if (mac) speedTest else null };
+        return .{ .ctx = l, .open = open, .app_action = appAction, .hide = hide, .resize = resize, .recenter = if (mac) recenter else null, .suggest = ask, .rates = askRates, .files = if (mac) @import("files_live.zig").askFiles else null, .preview = if (mac) showPage else null, .install_browse = if (mac) installBrowseHook else null, .settings = &bind.box, .auto_updates = autoUpdates, .system = systemCommand, .speed_test = if (mac) speedTest else null };
     }
 
     fn speedTest(ctx: *anyopaque, start: bool) void {
@@ -124,6 +124,11 @@ pub const Live = struct {
     fn installBrowseHook(ctx: *anyopaque) void {
         const l: *Live = @ptrCast(@alignCast(ctx));
         l.startInstallBrowse();
+    }
+
+    fn appAction(ctx: *anyopaque, action: @import("app_actions.zig").Action, path: []const u8) bool {
+        const l: *Live = @ptrCast(@alignCast(ctx));
+        return @import("app_actions.zig").run(l.app.io, action, path);
     }
 
     fn open(ctx: *anyopaque, target: []const u8) void {
@@ -232,7 +237,7 @@ pub const Live = struct {
     fn send(l: *Live) void {
         const q = l.asking[0..l.asking_len];
         // Typed on, or turned off, while it waited.
-        if (!l.s.suggest_on or !suggest.same(q, l.s.query.text())) return;
+        if (!l.s.suggest_on or !suggest.same(q, l.s.query.text()) or l.s.library.exact(q) != null) return;
         const a = l.app.gpa.create(Ask) catch return l.s.unanswered(q);
         a.* = .{ .live = l, .len = q.len };
         @memcpy(a.text[0..q.len], q);
@@ -463,9 +468,15 @@ pub const Live = struct {
     /// The window (or the Mac's glass under the panel) to its height.
     fn resize(ctx: *anyopaque, h: f32) void {
         const l: *Live = @ptrCast(@alignCast(ctx));
-        // The panel grew or shrank under a still pointer.
-        l.through.update();
         if (l.window) |w| panel.resize(w, h, &l.preview);
+        // The panel grew or moved under a still pointer.
+        l.through.update();
+    }
+
+    fn recenter(ctx: *anyopaque) void {
+        const l: *Live = @ptrCast(@alignCast(ctx));
+        if (l.window) |w| panel.recenter(w, l.kv, l.s.last_h);
+        l.through.update();
     }
 
     fn toggle(ctx: *anyopaque) void {
@@ -705,6 +716,9 @@ pub fn main(init: std.process.Init) !void {
     var s: Nanolight = .{ .index = &index, .kv = kv, .onboard = &o };
     defer s.query.deinit();
     defer s.found.deinit();
+    if (!app.flags.hidden) s.library = @import("personal.zig").Library.load(kv, init.gpa);
+    defer s.library.deinit();
+    defer s.actions.deinit();
     var live: Live = .{
         .app = app,
         .s = &s,

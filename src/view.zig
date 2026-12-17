@@ -23,6 +23,8 @@ const system = @import("system_commands.zig");
 const system_view = @import("system_view.zig");
 const carry = @import("carry.zig");
 const Row = results.Row;
+const personal = @import("personal.zig");
+const actions = @import("action_menu.zig");
 
 /// What the panel asks of whatever shows it (the window, or the film).
 pub const Host = struct {
@@ -30,8 +32,11 @@ pub const Host = struct {
     /// Opens an app's path or a URL.
     open: *const fn (ctx: *anyopaque, target: []const u8) void,
     hide: *const fn (ctx: *anyopaque) void,
+    app_action: ?*const fn (ctx: *anyopaque, action: @import("app_actions.zig").Action, path: []const u8) bool = null,
     /// The panel's height changed: a window follows it.
     resize: ?*const fn (ctx: *anyopaque, h: f32) void = null,
+    /// A draggable window can return to its default position.
+    recenter: ?*const fn (ctx: *anyopaque) void = null,
     /// Request completions, returned through `Nanolight.answered`.
     suggest: ?*const fn (ctx: *anyopaque, query: []const u8) void = null,
     /// Request a currency conversion, returned through `Nanolight.ratesAnswered`.
@@ -142,6 +147,8 @@ pub const Nanolight = struct {
     shown: u32 = 0,
     copied_at: f64 = -10,
     kv: ?nanoui.kv.Store = null,
+    library: personal.Library = .{},
+    actions: actions.Menu = .{},
     spans: [results.max_rows][16]ui.Span = undefined,
     url_buf: [1024]u8 = undefined,
     last_h: f32 = 0,
@@ -208,7 +215,7 @@ pub const Nanolight = struct {
         return s.browse_installed and s.browse_on;
     }
 
-    fn goBrowser(s: *Nanolight, target: []const u8) void {
+    pub fn goBrowser(s: *Nanolight, target: []const u8) void {
         if (s.useBrowse()) {
             s.go(browse.openUrl(&s.browse_url_buf, target));
         } else {
@@ -225,6 +232,7 @@ pub const Nanolight = struct {
         s.dismissSpeedTest();
         s.back();
         s.settings_ui.hide();
+        s.actions.mode = .closed;
         s.confirm.id = null;
         s.shown +%= 1;
         // Suggestions follow what was opened since, and the lift from use
@@ -241,6 +249,7 @@ pub const Nanolight = struct {
         if (s.settings_ui.open) return settings_view.height;
         if (s.ext) |e| if (e.open) return e.height();
         if (s.confirm.id != null) return system_view.height;
+        if (s.actions.mode != .closed) return s.actions.height(s);
         if (s.speed_status != .idle) return @import("network_quality_view.zig").height;
         if (s.previewing) return max_height;
         return ListLayout.measure(&s.res).panelHeight();
@@ -298,6 +307,10 @@ pub const Nanolight = struct {
             }
         }
 
+        if (!s.previewing and c.shortcut(.{ .key = 'k', .cmd = true })) {
+            if (s.actions.mode == .closed) s.actions.show(s) else s.actions.close(s);
+        }
+        if (s.actions.mode != .closed) return s.actions.panel(s, c, p);
         if (!dismissed_speed_test) s.keys(c);
         const submitted = s.header(c, p);
         s.rebuild();
@@ -379,9 +392,25 @@ pub const Nanolight = struct {
         }
     }
 
+    /// Only the bar itself moves the window. Its children (the field and
+    /// Settings button) take their own presses, including double-clicks.
+    fn dragBar(s: *Nanolight, c: *ui.Context, bar: ui.Div) void {
+        const host = s.host orelse return;
+        const recenter = host.recenter orelse return;
+        const focus = c.focus;
+        const hit = bar.windowDrag().interaction();
+        c.focus = focus;
+        if (c.hot == hit.id) {
+            c.cursor = .open_hand;
+            c.help(bar.index, "Drag to move · Double-click to reset position");
+        }
+        if (hit.double_clicked) recenter(host.ctx);
+    }
+
     fn header(s: *Nanolight, c: *ui.Context, p: Palette) bool {
         const bar = ui.div(c).row().wFull().h(header_h).px(18).gap(12).itemsCenter();
         defer bar.end();
+        s.dragBar(c, bar);
         // The theme's glyph, in its hue; System's grey lens otherwise.
         ui.icon(c, s.theme.glyph(), .{ .size = 19, .weight = .medium, .color = s.theme.hue(c.theme.dark) orelse p.sub, .frame = 22 });
         s.rebuild();
@@ -485,13 +514,20 @@ pub const Nanolight = struct {
             s.base_for = h;
         }
         if (h != s.carried) s.carried = 0;
-        files_view.rebuild(s);
+        const local = s.library.exact(q) != null;
+        if (local) s.found.deinit() else files_view.rebuild(s);
         const was = s.web;
         s.web.n = 0;
         const currency = @import("currency.zig");
         s.fx = null;
         s.fx_pending = false;
         s.fx_failed = false;
+        // An explicit alias or quicklink never asks a suggestion provider.
+        if (local) {
+            s.fill();
+            s.sel = 0;
+            return;
+        }
         if (currency.parse(q)) |fxq| {
             if (s.fx_cache.get(fxq)) |a| {
                 s.fx = a;
@@ -525,6 +561,7 @@ pub const Nanolight = struct {
         s.res.browse_on = s.browse_on;
         s.res.base = s.base;
         s.res.buildWithBrowse(s.query.text(), s.index, sug[0..ns], s.web.slices(&web), &s.found, s.browse_index);
+        s.library.apply(&s.res, s.index, s.query.text());
         if (s.res.n > 0 and s.res.rows[0].kind == .currency) {
             if (s.fx) |a| {
                 s.res.answer = @import("currency.zig").format(&s.res.answer_buf, a.value, true);
@@ -610,6 +647,10 @@ pub const Nanolight = struct {
             .app => {
                 const a = s.index.apps.items[r.app];
                 ui.richText(c, a.name, s.highlight(c, i, r, p), title);
+                if (s.library.find(.{ .kind = .app, .target = a.path, .name = a.name })) |j| {
+                    const alias = s.library.items[j].keyword;
+                    if (alias.len > 0) font.kbd(c, alias);
+                }
                 // Keep locations that distinguish an app (Utilities, a suite),
                 // not the generic Mac and Linux labels on every row.
                 if (a.folder.len > 0 and !std.mem.eql(u8, a.folder, "Applications") and !std.mem.eql(u8, a.folder, "Application"))
@@ -622,6 +663,12 @@ pub const Nanolight = struct {
                 ui.text(c, "Download, upload & latency · uses internet data", detail);
             },
             .file => files_view.row(s, c, p, i, r),
+            .saved => {
+                const item = s.library.items[r.app];
+                const terms = personal.Library.terms(q);
+                if (terms.len > 0) ui.textf(c, title, "Search {s} for “{s}”", .{ item.name, terms }) else ui.text(c, item.name, title);
+                if (item.kind == .quicklink) font.kbd(c, item.keyword) else ui.text(c, item.target, detail);
+            },
             .browse_tab => {
                 const hit = s.res.browse_hits[r.hit];
                 const tab = s.browse_index.?.tabs[hit.index];
@@ -691,7 +738,7 @@ pub const Nanolight = struct {
         defer keys_box.end();
         if (i == s.sel) {
             const act = switch (r.kind) {
-                .app, .file, .settings, .pane, .browse_bookmark => "Open",
+                .app, .file, .saved, .settings, .pane, .browse_bookmark => "Open",
                 .browse_tab => "Switch",
                 .install_browse => "Install",
                 .speed_test => "Run Speed Test",
@@ -733,6 +780,7 @@ pub const Nanolight = struct {
         ui.icon(c, switch (r.kind) {
             .calc => "plus.forwardslash.minus",
             .currency => "plus.forwardslash.minus",
+            .saved => if (s.library.items[r.app].kind == .file) "doc" else "globe",
             .browse_tab => "macwindow",
             .browse_bookmark => "bookmark.fill",
             .browse_bang => "magnifyingglass",
@@ -795,6 +843,7 @@ pub const Nanolight = struct {
         ui.div(c).wFull().h(1).bg(p.hair).end();
         const bar = ui.div(c).row().wFull().h(footer_h).px(16).gap(8).itemsCenter();
         defer bar.end();
+        s.dragBar(c, bar);
         appIcon(c, 16);
         const status: ui.TextStyle = .{ .size = 12, .weight = .medium, .color = p.sub, .tabular = true, .truncate = .ellipsis };
         if (s.note.len == 0 and !s.previewing and !s.res.suggested) {
@@ -820,6 +869,18 @@ pub const Nanolight = struct {
             font.kbd(c, "esc");
             return;
         }
+        {
+            const button = ui.div(c).row().itemsCenter().h(26).gap(6).px(5).rounded(7).control();
+            defer button.end();
+            if (button.hovered()) _ = button.bg(p.sel);
+            if (button.clicked()) {
+                s.actions.show(s);
+                c.animationFrame();
+            }
+            ui.text(c, "Actions", .{ .size = 12, .weight = .medium, .color = p.sub });
+            font.kbd(c, results.mod ++ "K");
+        }
+        ui.div(c).w(1).h(14).bg(p.hair).end();
         if (s.res.n > 0) {
             ui.text(c, s.res.rows[@min(s.sel, s.res.n - 1)].kind.action(), .{ .size = 12, .weight = .medium, .color = p.text });
             font.kbd(c, "↩");
@@ -856,6 +917,16 @@ pub const Nanolight = struct {
                 s.go(s.index.apps.items[r.app].path);
             },
             .file => s.go(s.found.entries[r.file].path()),
+            .saved => {
+                const item = s.library.items[r.app];
+                if (item.kind == .file) return s.go(item.target);
+                var buf: [browse.max_url_len]u8 = undefined;
+                const url = @import("quicklinks.zig").expand(&buf, item.target, personal.Library.terms(s.query.text())) orelse {
+                    s.note = "Link too long";
+                    return;
+                };
+                s.goBrowser(url);
+            },
             .browse_tab => {
                 const bx = s.browse_index orelse return;
                 const tab = bx.tabs[s.res.browse_hits[r.hit].index];
@@ -894,7 +965,7 @@ pub const Nanolight = struct {
     }
 
     /// ⌘↩ on the selected row: a search goes where Return doesn't send it.
-    fn activateOut(s: *Nanolight, c: *ui.Context) void {
+    pub fn activateOut(s: *Nanolight, c: *ui.Context) void {
         if (s.res.n == 0) return;
         const r = s.res.rows[@min(s.sel, s.res.n - 1)];
         switch (r.kind) {
@@ -926,6 +997,7 @@ pub const Nanolight = struct {
     pub fn openSettings(s: *Nanolight) void {
         s.dismissSpeedTest();
         s.back();
+        s.actions.mode = .closed;
         s.settings_ui.show();
     }
 

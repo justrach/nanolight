@@ -29,6 +29,8 @@ pub const Kind = enum {
     /// A currency conversion (`Row` carries none; `Results.answer` holds it).
     currency,
     app,
+    /// A saved file, website or quicklink (Row.app indexes the library).
+    saved,
     file,
     browse_tab,
     browse_bookmark,
@@ -56,6 +58,7 @@ pub const Kind = enum {
             .calc => "Calculator",
             .currency => "Currency",
             .app => "Application",
+            .saved => "Quicklink",
             .file => "File",
             .browse_tab => "Tab",
             .browse_bookmark => "Bookmark",
@@ -76,6 +79,7 @@ pub const Kind = enum {
             .calc => "Copy Answer",
             .currency => "Copy Amount",
             .app => "Open Application",
+            .saved => "Open",
             .file => "Open",
             .browse_tab => "Switch to Tab",
             .browse_bookmark => "Open Bookmark",
@@ -97,6 +101,7 @@ pub const Kind = enum {
         return switch (k) {
             .calc, .currency => "Calculator",
             .app => if (suggested) "Suggestions" else "Applications",
+            .saved => "Quicklinks",
             .file => "Files",
             .browse_tab, .browse_bookmark, .browse_bang, .install_browse => "browse",
             .settings => "Nanolight",
@@ -144,6 +149,7 @@ pub const Results = struct {
     browse_bang: ?browse.BangMatch = null,
     /// No query: the apps are suggestions, nothing else is listed.
     suggested: bool = false,
+    pins: usize = 0,
     /// The math's answer, as shown.
     answer_buf: [64]u8 = undefined,
     answer: []const u8 = "",
@@ -179,6 +185,7 @@ pub const Results = struct {
     pub fn buildWithBrowse(r: *Results, query_in: []const u8, ix: *const Index, suggestions: []const u32, web: []const []const u8, found: *const files.List, bix: ?*const browse.Index) void {
         const boost = ix.boost.items;
         r.n = 0;
+        r.pins = 0;
         r.browse_n = 0;
         r.browse_bang = null;
         r.from = "";
@@ -329,9 +336,10 @@ pub const Results = struct {
 
     /// The header above row `i`, if a section starts there.
     pub fn section(r: *const Results, i: usize) ?[]const u8 {
+        if (i < r.pins) return if (i == 0) "Favorites" else null;
         const k = r.rows[i].kind;
         const name = k.section(r.suggested);
-        if (i > 0 and std.mem.eql(u8, r.rows[i - 1].kind.section(r.suggested), name)) return null;
+        if (i > r.pins and std.mem.eql(u8, r.rows[i - 1].kind.section(r.suggested), name)) return null;
         return name;
     }
 };
@@ -351,7 +359,7 @@ pub fn url(buf: []u8, kind: Kind, query: []const u8) []const u8 {
         .ask_claude => "https://claude.ai/new?q=",
         .search_x => "https://x.com/search?f=live&q=",
         .search_web, .suggest => "https://www.google.com/search?q=",
-        .calc, .currency, .app, .file, .settings, .pane, .system, .browse_tab, .browse_bookmark, .browse_bang, .ask_browse, .install_browse, .speed_test => return "",
+        .calc, .currency, .app, .saved, .file, .settings, .pane, .system, .browse_tab, .browse_bookmark, .browse_bang, .ask_browse, .install_browse, .speed_test => return "",
     };
     var w: std.Io.Writer = .fixed(buf);
     w.writeAll(base) catch return "";
