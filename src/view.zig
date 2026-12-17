@@ -1,6 +1,6 @@
 //! The launcher panel: the query, then what it finds in sections, then a
 //! footer naming what Return does. Neutral glass, a hairline rim, 40-point
-//! rows, the selection a grey step on its row. Nothing moves
+//! rows, matched letters in the theme's accent. Nothing moves
 //! while nothing happens: frames come from keys.
 const std = @import("std");
 const font = @import("font.zig");
@@ -62,20 +62,18 @@ pub fn appIcon(c: *ui.Context, size: f32) void {
 pub const header_h = 58;
 const row_h = 40;
 const calc_h = 92;
-const section_h = 28;
+const section_h = 24;
 pub const footer_h = 38;
 const list_pad = 6;
 /// The room a window leaves round the panel for its shadow (`Nanolight.margin`).
 pub const shadow_margin: f32 = 40;
-/// The panel with its rows: one height, whatever they are: eight rows and
-/// two section heads, so a full list of apps ends in the search for what was
-/// typed and a completion, with no gap under them. A longer list shows the
-/// whole rows that fit (row_window.zig).
+/// One height while typing. Seven whole rows under four heads, or eight
+/// under two. A longer list shows the whole rows that fit (row_window.zig).
 pub const rows_height: f32 = header_h + footer_h + 2 + list_h;
-const list_h: f32 = list_pad * 2 + 8 * row_h + 2 * section_h;
-/// The tallest the panel gets: a search's page, or Settings. The window is
-/// this tall.
-pub const max_height: f32 = header_h + footer_h + 2 + list_pad * 2 + results.max_rows * row_h + 3 * section_h;
+const list_h: f32 = list_pad * 2 + 7 * row_h + 4 * section_h;
+/// The search page and the window behind Settings (672 points on the Mac)
+/// keep their own height independent of the results list.
+pub const max_height: f32 = 674;
 
 /// Where a search's page goes in a panel `h` tall: from `y` down from its
 /// top, `h` tall, between the header and the footer, the panel's width.
@@ -363,7 +361,7 @@ pub const Nanolight = struct {
             .size = s.theme.fieldSize(),
             .width = .fill,
             .placeholder = "Search apps, do math, ask Grok…",
-            .placeholder_color = p.sub.alpha(0.75),
+            .placeholder_color = p.sub,
             .color = p.text,
         });
         // As shown the query is all selected (`revealed`): → only collapses it.
@@ -554,9 +552,9 @@ pub const Nanolight = struct {
         const after = row_window.end(heights[0..rows.len], first, room);
         for (rows[first..after], first..) |r, i| {
             if (s.res.section(i)) |name| {
-                const head = ui.div(c).row().wFull().h(section_h).px(12).pb(6).itemsEnd();
+                const head = ui.div(c).row().wFull().h(section_h).px(12).itemsCenter();
                 defer head.end();
-                ui.text(c, name, .{ .size = 11.5, .weight = .semibold, .color = p.sub.alpha(0.85) });
+                ui.text(c, name, .{ .size = 11.5, .weight = .semibold, .color = p.sub });
             }
             s.row(c, p, i, r);
         }
@@ -572,7 +570,7 @@ pub const Nanolight = struct {
         const big = r.kind == .calc or r.kind == .currency;
         const d = ui.div(c).row().wFull().h(if (big) calc_h else row_h).px(10).gap(12).itemsCenter().control();
         defer d.end();
-        if (i == s.sel) _ = d.rounded(10).bg(p.sel).border(p.rim);
+        if (i == s.sel) _ = d.rounded(10).bg(if (big) p.sel else s.theme.resultSelection(c.theme, p)).border(p.rim);
         if (d.clicked()) {
             s.sel = i;
             s.activate(c);
@@ -580,74 +578,70 @@ pub const Nanolight = struct {
         if (r.kind == .calc or r.kind == .currency) return s.calcCard(c, p);
         s.tile(c, p, r);
         const q = s.query.text();
+        const title: ui.TextStyle = .{ .size = 14, .weight = .medium, .color = p.text, .truncate = .ellipsis };
+        const detail: ui.TextStyle = .{ .size = 12, .color = p.sub, .truncate = .ellipsis };
         switch (r.kind) {
             .calc, .currency => unreachable,
             .app => {
                 const a = s.index.apps.items[r.app];
-                ui.richText(c, a.name, s.highlight(i, r, p), .{ .size = 13.5, .weight = .medium, .color = p.text.alpha(0.82) });
-                ui.text(c, a.folder, .{ .size = 12, .color = p.sub.alpha(0.8) });
+                ui.richText(c, a.name, s.highlight(c, i, r, p), title);
+                // Keep locations that distinguish an app (Utilities, a suite),
+                // not the generic Mac and Linux labels on every row.
+                if (a.folder.len > 0 and !std.mem.eql(u8, a.folder, "Applications") and !std.mem.eql(u8, a.folder, "Application"))
+                    ui.text(c, a.folder, detail);
             },
-            .pane => {
-                const pane = @import("settings_panes.zig").all[r.app];
-                ui.richText(c, pane.name, s.highlight(i, r, p), .{ .size = 13.5, .weight = .medium, .color = p.text.alpha(0.82) });
-                ui.text(c, "System Settings", .{ .size = 12, .color = p.sub.alpha(0.8) });
-            },
-            .system => {
-                ui.richText(c, system.all[r.app].name, s.highlight(i, r, p), .{ .size = 13.5, .weight = .medium, .color = p.text.alpha(0.82) });
-                ui.text(c, "System", .{ .size = 12, .color = p.sub.alpha(0.8) });
-            },
+            .pane => ui.richText(c, @import("settings_panes.zig").all[r.app].name, s.highlight(c, i, r, p), title),
+            .system => ui.richText(c, system.all[r.app].name, s.highlight(c, i, r, p), title),
             .speed_test => {
-                ui.text(c, "Internet Speed Test", .{ .size = 13.5, .weight = .medium, .color = p.text });
-                ui.text(c, "Download, upload & latency · uses internet data", .{ .size = 12, .color = p.sub.alpha(0.8) });
+                ui.text(c, "Internet Speed Test", title);
+                ui.text(c, "Download, upload & latency · uses internet data", detail);
             },
             .file => files_view.row(s, c, p, i, r),
             .browse_tab => {
                 const hit = s.res.browse_hits[r.hit];
                 const tab = s.browse_index.?.tabs[hit.index];
-                ui.richText(c, tab.title, s.highlight(i, r, p), .{ .size = 13.5, .weight = .medium, .color = p.text.alpha(0.86), .truncate = .ellipsis });
                 const sub = if (tab.space_name.len > 0)
                     c.print("{s} · {s}", .{ tab.space_name, if (tab.host.len > 0) tab.host else "browse" })
                 else if (tab.host.len > 0)
                     tab.host
                 else
                     "browse Tab";
-                ui.text(c, sub, .{ .size = 12, .color = p.sub.alpha(0.8) });
+                s.browserTitle(c, p, i, r, tab.title, sub);
             },
             .browse_bookmark => {
                 const hit = s.res.browse_hits[r.hit];
                 const bm = s.browse_index.?.bookmarks[hit.index];
-                ui.richText(c, bm.title, s.highlight(i, r, p), .{ .size = 13.5, .weight = .medium, .color = p.text.alpha(0.86), .truncate = .ellipsis });
-                ui.text(c, if (bm.host.len > 0) bm.host else "browse Bookmark", .{ .size = 12, .color = p.sub.alpha(0.8) });
+                s.browserTitle(c, p, i, r, bm.title, if (bm.host.len > 0) bm.host else "browse Bookmark");
             },
             .browse_bang => {
                 const m = s.res.browse_bang.?;
                 if (m.terms.len > 0) {
-                    ui.textf(c, .{ .size = 13.5, .weight = .medium, .color = p.text, .truncate = .ellipsis }, "Search {s} for “{s}”", .{ m.shortcut.name, m.terms });
+                    ui.textf(c, title, "Search {s} for “{s}”", .{ m.shortcut.name, m.terms });
                 } else {
-                    ui.textf(c, .{ .size = 13.5, .weight = .medium, .color = p.text, .truncate = .ellipsis }, "Search {s}", .{m.shortcut.name});
+                    ui.textf(c, title, "Search {s}", .{m.shortcut.name});
                 }
-                ui.textf(c, .{ .size = 12, .color = p.sub.alpha(0.8) }, "!{s} · browse", .{m.shortcut.keyword});
+                ui.textf(c, detail, "!{s} · browse", .{m.shortcut.keyword});
             },
             .ask_browse => {
-                ui.textf(c, .{ .size = 13.5, .weight = .medium, .color = p.text, .truncate = .ellipsis }, "Ask Codegraff “{s}”", .{std.mem.trim(u8, q, " ")});
-                ui.text(c, "browse Agent", .{ .size = 12, .color = p.sub.alpha(0.8) });
+                ui.textf(c, title, "Ask Codegraff “{s}”", .{std.mem.trim(u8, q, " ")});
+                ui.text(c, "browse Agent", detail);
             },
             .install_browse => {
                 var st_buf: [160]u8 = undefined;
-                const title = if (s.browse_installer) |st| switch (st.currentPhase()) {
+                const status = if (s.browse_installer) |st| switch (st.currentPhase()) {
                     .idle => "Install browse",
                     else => st.statusText(&st_buf),
                 } else "Install browse";
-                ui.text(c, title, .{ .size = 13.5, .weight = .medium, .color = p.text });
-                ui.text(c, "Signed macOS browser · Codegraff built in", .{ .size = 12, .color = p.sub.alpha(0.8) });
+                ui.text(c, status, title);
+                ui.text(c, "Signed macOS browser · Codegraff built in", detail);
             },
             .settings => {
-                ui.text(c, "Nanolight Settings", .{ .size = 13.5, .weight = .medium, .color = p.text });
-                ui.text(c, "Shortcut, sync, updates", .{ .size = 12, .color = p.sub.alpha(0.8) });
+                ui.text(c, "Nanolight Settings", title);
+                ui.text(c, "Shortcut, sync, updates", detail);
             },
             .suggest => {
                 const w = s.web.get(r.web);
-                ui.richText(c, w, s.added(i, w, p), .{ .size = 13.5, .color = p.text.alpha(0.72), .truncate = .ellipsis });
+                ui.richText(c, w, s.added(i, w, p), .{ .size = 14, .color = p.text.alpha(0.82), .truncate = .ellipsis });
             },
             .ask_grok, .ask_claude, .search_x, .search_web => {
                 const verb = switch (r.kind) {
@@ -656,16 +650,20 @@ pub const Nanolight = struct {
                     .search_x => "Search X for",
                     else => "Search Google for",
                 };
-                ui.textf(c, .{ .size = 13.5, .weight = .medium, .color = p.text, .truncate = .ellipsis }, "{s} “{s}”", .{ verb, std.mem.trim(u8, q, " ") });
-                ui.text(c, switch (r.kind) {
-                    .ask_grok => "grok.com",
-                    .ask_claude => "claude.ai",
-                    .search_x => "x.com · Latest",
-                    else => "google.com",
-                }, .{ .size = 12, .color = p.sub.alpha(0.8) });
+                ui.textf(c, title, "{s} “{s}”", .{ verb, std.mem.trim(u8, q, " ") });
+                switch (r.kind) {
+                    .ask_grok => ui.text(c, "grok.com", detail),
+                    .ask_claude => ui.text(c, "claude.ai", detail),
+                    .search_x => ui.text(c, "x.com · Latest", detail),
+                    else => {}, // Google already has its own heading.
+                }
             },
         }
         ui.spacer(c);
+        // Reserve the action's width even on an unselected row. A long title
+        // then ends at the same letter as the selection moves past it.
+        const keys_box = ui.div(c).row().minW(72).itemsCenter().justifyEnd().gap(6);
+        defer keys_box.end();
         if (i == s.sel) {
             const act = switch (r.kind) {
                 .app, .file, .settings, .pane, .browse_bookmark => "Open",
@@ -675,9 +673,10 @@ pub const Nanolight = struct {
                 .system => "Run",
                 else => "Go",
             };
-            ui.text(c, act, .{ .size = 12, .weight = .medium, .color = p.sub });
-            font.kbd(c, "↩");
-        } else if (i < 9) font.keysf(c, .{ .size = 12, .weight = .medium, .color = p.sub.alpha(0.5), .tabular = true }, "{s}{d}", .{ results.mod, i + 1 });
+            const action: ui.TextStyle = .{ .size = 12, .weight = .medium, .color = p.text };
+            ui.text(c, act, action);
+            font.keys(c, "↩", action);
+        } else if (i < 9) font.keysf(c, .{ .size = 12, .weight = .medium, .color = p.sub, .tabular = true }, "{s}{d}", .{ results.mod, i + 1 });
     }
 
     fn calcCard(s: *Nanolight, c: *ui.Context, p: Palette) void {
@@ -724,15 +723,34 @@ pub const Nanolight = struct {
         }, .{ .size = if (big) 16 else 13, .weight = .medium, .color = p.text });
     }
 
-    /// The matched letters, full strength and heavier.
-    pub fn highlight(s: *Nanolight, i: usize, r: Row, p: Palette) []const ui.Span {
+    /// A browser hit can be in the host rather than the title. Give each
+    /// its own line so a long page title never crowds out the address.
+    fn browserTitle(s: *Nanolight, c: *ui.Context, p: Palette, i: usize, r: Row, name: []const u8, source: []const u8) void {
+        const lines = ui.div(c).column().itemsStart();
+        defer lines.end();
+        ui.richText(c, name, s.highlight(c, i, r, p), .{ .size = 14, .weight = .medium, .color = p.text, .line_height = 17, .truncate = .ellipsis });
+        const style: ui.TextStyle = .{ .size = 11.5, .color = p.sub, .line_height = 15, .truncate = .ellipsis };
+        const q = std.mem.trim(u8, s.query.text(), " ");
+        const at = std.ascii.findIgnoreCase(source, q) orelse return ui.text(c, source, style);
+        ui.richText(c, source, &.{.{ .start = @intCast(at), .end = @intCast(at + q.len), .color = s.matchColor(c, p), .weight = .semibold }}, style);
+    }
+
+    /// Pull the accent toward the foreground for contrast on glass, in
+    /// particular for light hues like Amber.
+    fn matchColor(s: *const Nanolight, c: *ui.Context, p: Palette) ui.Color {
+        const accent = s.theme.hue(c.theme.dark) orelse c.theme.accent;
+        return accent.mix(p.text, if (c.theme.dark) 0.52 else 0.36);
+    }
+
+    pub fn highlight(s: *Nanolight, c: *ui.Context, i: usize, r: Row, p: Palette) []const ui.Span {
         const hits = r.match.matched();
+        const color = s.matchColor(c, p);
         var n: usize = 0;
         var k: usize = 0;
         while (k < hits.len and n < s.spans[i].len) {
             var end = k + 1;
             while (end < hits.len and hits[end] == hits[end - 1] + 1) end += 1;
-            s.spans[i][n] = .{ .start = hits[k], .end = @as(u32, hits[end - 1]) + 1, .color = p.text, .weight = .semibold };
+            s.spans[i][n] = .{ .start = hits[k], .end = @as(u32, hits[end - 1]) + 1, .color = color, .weight = .bold };
             n += 1;
             k = end;
         }
@@ -753,7 +771,12 @@ pub const Nanolight = struct {
         const bar = ui.div(c).row().wFull().h(footer_h).px(16).gap(8).itemsCenter();
         defer bar.end();
         appIcon(c, 16);
-        ui.textf(c, .{ .size = 12, .weight = .medium, .color = p.sub.alpha(0.8) }, "{s} · {d} apps", .{ if (s.note.len > 0) s.note else "Nanolight", s.index.apps.items.len });
+        const status: ui.TextStyle = .{ .size = 12, .weight = .medium, .color = p.sub, .tabular = true, .truncate = .ellipsis };
+        if (s.note.len == 0 and !s.previewing and !s.res.suggested) {
+            ui.textf(c, status, "Nanolight · {d} {s}", .{ s.res.n, if (s.res.n == 1) "result" else "results" });
+        } else {
+            ui.textf(c, status, "{s} · {d} apps", .{ if (s.note.len > 0) s.note else "Nanolight", s.index.apps.items.len });
+        }
         ui.spacer(c);
         {
             ui.key(c, "settings-gear");
@@ -772,16 +795,17 @@ pub const Nanolight = struct {
             font.kbd(c, "esc");
             return;
         }
-        if (s.res.n == 0) return;
-        ui.text(c, s.res.rows[@min(s.sel, s.res.n - 1)].kind.action(), .{ .size = 12, .weight = .medium, .color = p.text.alpha(0.85) });
-        font.kbd(c, "↩");
-        ui.div(c).w(1).h(14).bg(p.hair).end();
+        if (s.res.n > 0) {
+            ui.text(c, s.res.rows[@min(s.sel, s.res.n - 1)].kind.action(), .{ .size = 12, .weight = .medium, .color = p.text });
+            font.kbd(c, "↩");
+            ui.div(c).w(1).h(14).bg(p.hair).end();
+        }
         if (s.answer() != null) {
-            ui.text(c, "Use Answer", .{ .size = 12, .color = p.sub.alpha(0.8) });
+            ui.text(c, "Use Answer", .{ .size = 12, .color = p.sub });
             font.kbd(c, "⇥");
             ui.div(c).w(1).h(14).bg(p.hair).end();
         }
-        ui.text(c, "Close", .{ .size = 12, .color = p.sub.alpha(0.8) });
+        ui.text(c, if (s.query.text().len > 0) "Clear" else "Close", .{ .size = 12, .color = p.sub });
         font.kbd(c, "esc");
     }
 

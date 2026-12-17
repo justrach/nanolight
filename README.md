@@ -101,4 +101,4 @@ The icon is drawn by `tools/icon.py`. `src/backdrop.jpg` (the film's cover art) 
 
 MIT
 
-The panel's typeface is [Nanosans 0.0.3](https://github.com/justrach/nanofont/releases/tag/v0.0.3) (Geist with softened corners), under the SIL Open Font License 1.1: [`src/fonts/OFL.txt`](src/fonts/OFL.txt).
+The panel's typeface is [Nanosans 0.0.4](https://github.com/justrach/nanofont/releases/tag/v0.0.4) (Geist with softened corners), under the SIL Open Font License 1.1: [`src/fonts/OFL.txt`](src/fonts/OFL.txt).

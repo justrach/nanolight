@@ -80,6 +80,13 @@ pub const Theme = enum {
         };
     }
 
+    /// Echo the field's selection in the list, unless the chosen theme or
+    /// a Linux theme.json already provides its own selection color.
+    pub fn resultSelection(t: Theme, th: ui.Theme, p: Palette) ui.Color {
+        if (t != .system or @import("linux_theme.zig").palette() != null) return p.sel;
+        return th.accent.alpha(if (th.dark) 0.22 else 0.11);
+    }
+
     /// The next or previous one, round.
     pub fn step(t: Theme, dir: i8) Theme {
         const n: i8 = all.len;
