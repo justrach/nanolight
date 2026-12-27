@@ -128,7 +128,10 @@ pub const Library = struct {
         const keyword = words.next() orelse return null;
         for (lib.items, 0..) |item, i| {
             if (!std.ascii.eqlIgnoreCase(keyword, item.keyword)) continue;
-            if (words.next() != null and (item.kind != .quicklink or std.mem.find(u8, item.target, "{query}") == null)) return null;
+            if (item.kind == .quicklink and std.mem.find(u8, item.target, "{query}") != null) {
+                // Keep "gh" for Ghostty until the space in "gh nanoui".
+                if (words.index == query.len) return null;
+            } else if (words.next() != null) return null;
             return i;
         }
         return null;
